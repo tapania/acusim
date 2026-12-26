@@ -66,6 +66,13 @@ J make_schema() {
     },{"wall_mm"});
     auto root=object({
         {"horn",waveguide},
+        {"horn3d",object({
+            {"sections_mm",arr(arr(signed_num,3,6),2,257)},{"cells",integer(2,48)},
+            {"shell_mm",num(0,100000)},{"mount",one({"free","baffle"})},
+            {"vertices_mm",arr(arr(signed_num,3,3),4,36864)},
+            {"triangles",arr(arr(integer(-1,36863),4,4),4,12288)},
+            {"volume_l",num(0)},{"trace",integer(0,1)},{"symmetry",integer(0,1)}
+        })},
         {"name",text()},{"notes",text()},{"nodes",named(num(0),2,64)},
         {"leaks",named(num(0),0,64)},{"drivers",named(driver,1,128)},
         {"ducts",named(duct,0,254)},{"outlets",named(outlet,1,64)},

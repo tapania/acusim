@@ -320,6 +320,7 @@ Project compile(const J& j,bool variations) {
         h.elements=int(get(spec,"elements",std::min(512.,std::max(32.,std::ceil(1.6*k*h.wall.back().z)))));
         auto g=horn::inspect(h);
         require(std::abs(o.area/g.throat_area-1)<.001,"horn outlet area must match the throat disk within 0.1%");
+        p.horn_area=g.throat_area;
         p.external_litres=g.volume*1000;
         p.warnings.push_back("Lossless axisymmetric horn, uniform piston throat and infinite baffle. Check wall, radial and axial refinement.");
         if(k*g.max_step>.8) p.warnings.push_back("Coarse horn mesh. Increase elements to at least eight per wavelength.");
@@ -329,9 +330,60 @@ Project compile(const J& j,bool variations) {
         if(k*h.wall.front().radius>3.8317)
             p.warnings.push_back("Axisymmetric higher modes can propagate at the throat. Verify the assumed uniform inlet velocity.");
     }
+    if(!j["horn3d"].is_null()) {
+        auto& spec=j["horn3d"];
+        require(!p.waveguide && j["bem"].is_null() && j["boundary"].is_null(),
+                "horn3d replaces horn, bem and boundary");
+        require(m.outlets.size()==1,"horn3d needs exactly one throat outlet");
+        auto& o=m.outlets[0];
+        require(!o.x && !o.y && !o.z,"horn3d sets the throat location, omit xyz_mm");
+        auto& g=p.spatial.emplace();
+        if(!spec["sections_mm"].is_null()) {
+            for(auto name:{"vertices_mm","triangles","volume_l","mount"})
+                require(spec[name].is_null(),"horn3d loft uses sections_mm, cells and optional shell_mm");
+            std::vector<horn3d::Section> wall;
+            for(auto& row:spec["sections_mm"].array_items()) {
+                require(row.array_items().size()!=5,"horn3d section needs both centre offsets");
+                wall.push_back({row[0].number_value()*.001,row[1].number_value()*.001,
+                    row[2].number_value()*.001,row[3].is_null()?2.:row[3].number_value(),
+                    row[4].number_value()*.001,row[5].number_value()*.001});
+            }
+            g=horn3d::loft(wall,int(get(spec,"cells",6)),get(spec,"shell_mm")*.001);
+        } else {
+            require(!spec["mount"].is_null() && spec["cells"].is_null() && spec["shell_mm"].is_null()
+                    && spec["vertices_mm"].is_array() && spec["triangles"].is_array(),
+                    "custom horn3d needs mount, vertices_mm and triangles");
+            g.baffled=spec["mount"].string_value()=="baffle";
+
+            bool split=false;
+            for(auto& t:spec["triangles"].array_items()) split|=t[3].int_value()==2;
+            require((g.baffled || split)==spec["volume_l"].is_null(),
+                    "only single-domain free custom horns must supply volume_l");
+            g.air_volume=get(spec,"volume_l")*.001;
+            for(auto& v:spec["vertices_mm"].array_items()) g.mesh.vertices.push_back(mm(v));
+            for(auto& t:spec["triangles"].array_items()) {
+                require(t[3].int_value()<=2,"invalid horn3d face tag");
+                g.mesh.faces.push_back({{t[0].int_value(),t[1].int_value(),t[2].int_value()},t[3].int_value()});
+            }
+        }
+        g.symmetry=get(spec,"symmetry",1)!=0;
+        p.trace=get(spec,"trace")!=0;
+        auto info=horn3d::inspect(g);
+        require(!p.trace || p.hz.size()*info.faces<=500000,"split horn3d surface trace into shorter sweeps");
+        require(std::abs(o.area/info.throat_area-1)<.05,"match outlet to the horn3d throat within 5% or refine the mesh");
+        p.horn_area=info.throat_area;
+        p.external_litres=info.volume*1000;
+        if(std::abs(o.area/info.throat_area-1)>.01)
+            p.warnings.push_back("Throat triangulation differs from the outlet area by over 1%. Check refinement.");
+        if(info.max_edge*p.hz.back()*6>m.air.c)
+            p.warnings.push_back("Fewer than six elements per shortest wavelength in horn3d. Refine both axial stations and perimeter.");
+        p.warnings.push_back("Rigid 3D horn, constant triangle BEM. Check polar power balance and mesh convergence.");
+        if(!g.baffled) p.warnings.push_back("Free-space BEM may have irregular frequencies. Check isolated peaks on another mesh.");
+    }
     surface(p,j["bem"]);
     if(!p.points.empty()) {
         if(p.mesh) bem::validate_exterior(*p.mesh,p.points);
+        else if(p.spatial) horn3d::validate_points(*p.spatial,p.points);
         else if(p.waveguide) {
             for(auto& pt:p.points)
                 require(pt[2]>=0 && std::hypot(pt[0],pt[1],pt[2])>=1.5*p.waveguide->wall.back().radius,
@@ -340,7 +392,7 @@ Project compile(const J& j,bool variations) {
             require(pt[2]>o.z,"piston points_mm must be in front of every baffle plane");
     }
     variables(p,j,variations);
-    if(!p.mesh && p.external.empty()) {
+    if(!p.mesh && (!p.spatial || p.spatial->baffled) && p.external.empty()) {
         for(auto angle:p.angles) if(std::abs(angle[0])>90 && std::abs(angle[1])<90) {
             p.warnings.push_back("Behind an infinite baffle pressure is zero. Use bem for a rear response.");
             break;

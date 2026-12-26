@@ -26,7 +26,7 @@ class EmbedExamples(build_ext):
 
 
 sources = ["src/" + s + ".cpp" for s in
-           ("bindings", "api", "study", "project", "schema", "optimize", "network", "bem", "horn", "polar", "crossover", "analysis", "space")]
+           ("bindings", "api", "study", "project", "schema", "optimize", "network", "bem", "horn", "horn3d", "polar", "crossover", "analysis", "space")]
 setup(name="acusim", version="0.2.0", python_requires=">=3.10",
       extras_require={"fit": ["scipy>=1.9", "numpy>=1.23"]},
       license_files=["vendor/json11/LICENSE.txt"],

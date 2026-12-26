@@ -20,7 +20,7 @@ Obj catalog() {
                    action=="room" || action=="impulse"?"space":action;
         entries[key]=Obj{{"run","acusim job "+key+" | "+run},{"docs","docs/"+doc+".md"}};
     }
-    return {{"jobs",entries},{"core",List{"list","example","schema","validate","simulate","diagnose","reference","optimize"}},
+    return {{"jobs",entries},{"core",List{"list","example","schema","horn-mesh","validate","simulate","diagnose","reference","optimize"}},
             {"python_modules",List{"acusim.box","acusim.measure","acusim.compare"}}};
 }
 string table(const J& result) {
@@ -94,7 +94,7 @@ string execute(const string& action,const string& raw,bool summary,bool csv) {
     if(action=="room") return room(parse(raw)).dump();
     if(action=="crossover") return crossover(parse(raw)).dump();
     if(action=="polar") return polar(parse(raw)).dump();
-    if(action!="validate" && action!="diagnose" && action!="simulate" && action!="reference" && action!="optimize")
+    if(action!="horn-mesh" && action!="validate" && action!="diagnose" && action!="simulate" && action!="reference" && action!="optimize")
         throw std::invalid_argument("unknown command "+action);
     auto output=run(action,parse(raw),summary);
     return csv?table(output):output.dump();

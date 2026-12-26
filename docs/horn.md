@@ -12,6 +12,8 @@ build/acusim diagnose @horn
 
 [The example](../examples/horn.json) uses a hypothetical motor, a sealed rear chamber and a direct piston. Use the dry mechanical mass and account for any chamber or adapter between the diaphragm and throat. Adding an extra piston radiation load or mouth end correction would count radiation twice.
 
+For a noncircular mouth, an offset inlet or a freestanding horn use [the full 3D solver](horn3d.md).
+
 ## Specify the wall
 
 ```json

@@ -11,6 +11,7 @@ int main(int argc,char** argv) try {
   acusim list | schema | example NAME
   acusim catalog | job NAME
   acusim validate FILE
+  acusim horn-mesh FILE
   acusim diagnose FILE
   acusim analyze FILE
   acusim tolerance JOB

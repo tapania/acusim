@@ -7,6 +7,8 @@ objects to `acusim.validate`, `acusim.simulate`, or write them with
 
 For smooth horn profiles see [horn_profile and a flare search](horn.md).
 
+The [3D horn builder](horn3d.md) creates elliptical or superelliptical lofts and exports the resulting surface for custom designs.
+
 ## Fold a tapered line and tap it with a driver
 
 ```python

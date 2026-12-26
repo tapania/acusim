@@ -281,8 +281,8 @@ double assess(Sweep& x,size_t k,Score& score,Violations* violations=nullptr) {
         score.speed=std::max(score.speed,speed);
         check(speed,p.speed,"peak_m_s",&p.ducts[i],"ducts.");
     }
-    if(p.waveguide) {
-        double area=pi*std::pow(p.waveguide->wall.front().radius,2);
+    if(p.horn_area) {
+        double area=p.horn_area;
         double speed=std::numbers::sqrt2*std::abs(s.flow[0])/area;
         score.speed=std::max(score.speed,speed);
         check(speed,p.speed,"horn.throat_peak_m_s");
@@ -499,8 +499,8 @@ J crossover(const J& input) {
     summary["violations"]=violations;
     p.warnings.push_back("Passive crossover replaces driver gains, delays and filters. Check actual component ratings.");
     Obj output{{"samples",std::move(rows)},{"summary",std::move(summary)},
-               {"source_v_rms",c.voltage},{"source_ohm",c.rs},{"radiation",!p.external.empty()?"imported":p.waveguide?"axisymmetric_horn":p.mesh?"bem":"baffled_pistons"}};
-    if(p.waveguide) output["horn"]=study.metadata;
+               {"source_v_rms",c.voltage},{"source_ohm",c.rs},{"radiation",!p.external.empty()?"imported":p.spatial?"horn3d":p.waveguide?"axisymmetric_horn":p.mesh?"bem":"baffled_pistons"}};
+    if(p.horn_area) output["horn"]=study.metadata;
     if(p.mesh) {
         output["mesh"]=study.metadata;
         if(study.metadata.at("elements_per_shortest_wavelength").number_value()<6)

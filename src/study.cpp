@@ -51,16 +51,24 @@ J detail(const Project& p,const Model& m,const Sample& s,const Radiation& r,doub
     Obj row{{"hz",hz},{"fields",std::move(fields)},{"nodes_pa",std::move(nodes)},
                {"drivers",std::move(drivers)},{"outlets_m3_s",std::move(outlets)},
                {"ducts",std::move(ducts)},{"watts",watts}};
-    if(p.waveguide) {
-        double area=std::numbers::pi*std::pow(p.waveguide->wall.front().radius,2);
+    if(p.horn_area) {
+        double area=p.horn_area;
         Complex z=r.load[0]*area/(m.air.rho*m.air.c);
         List mouth;
         for(auto v:r.mouth) mouth.emplace_back(phasor(v));
-        row["horn"]=Obj{{"mouth_velocity_ratio",std::move(mouth)},{"z_pa_s_m3",phasor(r.load[0])},{"z_normalized",phasor(z)},
+        Obj horn{{"z_pa_s_m3",phasor(r.load[0])},{"z_normalized",phasor(z)},
                          {"reflection",phasor((z-1.)/(z+1.))},
                          {"radiated_w",r.load[0].real()*std::norm(s.flow[0])},
-                         {"throat_peak_m_s",std::numbers::sqrt2*std::abs(s.flow[0])/area},
-                         {"normalized_power_error",r.power_error}};
+                         {"throat_peak_m_s",std::numbers::sqrt2*std::abs(s.flow[0])/area}};
+        if(p.waveguide || (p.spatial && r.power_error>=0)) horn["normalized_power_error"]=r.power_error;
+        if(!mouth.empty()) horn["mouth_velocity_ratio"]=std::move(mouth);
+        if(!r.surface.empty()) {
+            List pressure;
+            for(auto value:r.surface)
+                pressure.emplace_back(phasor(value*s.flow[0]*(m.air.rho*m.air.c/area)));
+            horn["surface_pa"]=std::move(pressure);
+        }
+        row["horn"]=std::move(horn);
     }
     return row;
 }
@@ -100,6 +108,16 @@ Study::Study(const Project& design):p(design) {
         size_t bytes=sizeof(Complex)*size_t(2*g.elements+1)*h.modes*(9*h.modes-2);
         workers=std::min(workers,std::max(1,int((384u<<20)/bytes)));
     }
+    if(p.spatial) {
+        auto g=horn3d::inspect(*p.spatial);
+        metadata={{"mount",p.spatial->baffled?"baffle":"free"},{"faces",g.faces},
+                  {"unknowns",g.unknowns},{"reflections",g.reflections},{"volume_l",g.volume*1000},
+                  {"throat_area_cm2",g.throat_area*1e4},{"max_edge_m",g.max_edge},
+                  {"elements_per_shortest_wavelength",m.air.c/(g.max_edge*p.hz.back())}};
+        if(g.mouth_area) metadata["mouth_area_cm2"]=g.mouth_area*1e4;
+        size_t bytes=sizeof(Complex)*g.unknowns*(g.unknowns+1)+size_t(g.faces)*512;
+        workers=std::min(workers,std::max(1,int((384u<<20)/bytes)));
+    }
     parallel(workers,int(generated.size()),[&](int,int k){
         auto& r=generated[k];
         double f=p.hz[k];
@@ -110,6 +128,16 @@ Study::Study(const Project& design):p(design) {
             r.load={b.impedance};
             r.field=std::move(b.field);
             r.power_error=b.power_error;
+        } else if(p.spatial) {
+            auto b=p.points.empty()?horn3d::solve(*p.spatial,f,dirs,p.distance,m.air)
+                                   :horn3d::solve_points(*p.spatial,f,p.points,m.air);
+            r.load={b.impedance};
+            r.field=std::move(b.field);
+            r.power_error=b.velocity.empty()?-1.:b.aperture_power_error;
+            if(p.trace) {
+                r.mouth=std::move(b.velocity);
+                r.surface=std::move(b.pressure);
+            }
         } else if(p.mesh) {
             auto b=p.points.empty()?bem::solve(*p.mesh,f,dirs,p.distance,m.air.rho,m.air.c)
                                      :bem::solve_points(*p.mesh,f,p.points,m.air.rho,m.air.c);
@@ -202,7 +230,7 @@ struct Diagnostics {
                 {"total_w",power.result(p.power,10)},
                 {"evaluated_band_hz",List{p.hz[p.band_begin],p.hz[p.band_end-1]}},
                 {"limit_sweep_hz",List{p.hz.front(),p.hz.back()}}};
-        if(p.waveguide) out["throat_peak_m_s"]=throat.result(p.speed);
+        if(p.horn_area) out["throat_peak_m_s"]=throat.result(p.speed);
         return out;
     }
 };
@@ -287,8 +315,8 @@ Score Trial::evaluate(const Study& study,const Score* cutoff,List* rows,bool ref
             score.speed=std::max(score.speed,speed);
             if(feedback) feedback->speeds[i].add(speed,f);
         }
-        if(p.waveguide) {
-            double area=pi*std::pow(p.waveguide->wall.front().radius,2);
+        if(p.horn_area) {
+            double area=p.horn_area;
             double speed=std::numbers::sqrt2*std::abs(sample.flow[0])/area;
             score.speed=std::max(score.speed,speed);
             if(feedback) feedback->throat.add(speed,f);
@@ -307,7 +335,7 @@ Score Trial::evaluate(const Study& study,const Score* cutoff,List* rows,bool ref
 J run(const string& action,const J& input,bool summary) {
     auto p=compile(input);
     Obj answer{{"warnings",p.warnings},{"angles_deg",p.angles},{"distance_m",p.distance},
-               {"radiation",p.waveguide?"axisymmetric_horn":p.mesh?"bem":"baffled_pistons"}};
+               {"radiation",p.spatial?"horn3d":p.waveguide?"axisymmetric_horn":p.mesh?"bem":"baffled_pistons"}};
     if(!p.points.empty()) {
         answer.erase("angles_deg"); answer.erase("distance_m");
         answer["points_mm"]=input["points_mm"];
@@ -318,6 +346,17 @@ J run(const string& action,const J& input,bool summary) {
         answer["radiation"]="imported";
         answer["probes"]=p.probes;
     }
+    if(action=="horn-mesh") {
+        if(!p.spatial) throw std::invalid_argument("horn-mesh requires horn3d");
+        auto& g=*p.spatial;
+        List vertices,triangles;
+        for(auto v:g.mesh.vertices) vertices.emplace_back(List{1000*v[0],1000*v[1],1000*v[2]});
+        for(auto f:g.mesh.faces) triangles.emplace_back(List{f.vertices[0],f.vertices[1],f.vertices[2],f.source});
+        Obj mesh{{"vertices_mm",std::move(vertices)},{"triangles",std::move(triangles)},
+                 {"mount",g.baffled?"baffle":"free"},{"trace",int(p.trace)},{"symmetry",int(g.symmetry)}};
+        if(!g.baffled && !horn3d::inspect(g).mouth_area) mesh["volume_l"]=p.external_litres;
+        return mesh;
+    }
     if(action=="validate") {
         answer["valid"]=true;
         answer["frequency_count"]=int(p.hz.size());
@@ -325,7 +364,18 @@ J run(const string& action,const J& input,bool summary) {
     }
     if(action=="optimize" && p.knobs.empty()) throw std::invalid_argument("optimize requires goal.vary");
     Study study(p);
-    if(p.waveguide) answer["horn"]=study.metadata;
+    if(p.horn_area) answer["horn"]=study.metadata;
+    if(p.spatial) {
+        double largest=0;
+        for(auto& row:study.generated) {
+            double resistance=row.load[0].real()*p.horn_area/(p.model.air.c*p.model.air.rho);
+            if(row.power_error>=0) largest=std::max(largest,row.power_error/std::max(1e-10,resistance));
+        }
+        if(largest>.05) {
+            p.warnings.push_back("Input and aperture power differ by over 5%. Check horn3d resolution.");
+            answer["warnings"]=p.warnings;
+        }
+    }
     if(p.mesh) {
         answer["mesh"]=study.metadata;
         if(study.metadata.at("elements_per_shortest_wavelength").number_value()<6) {

@@ -1,0 +1,139 @@
+{
+  "name": "3D elliptical horn with a rounded rectangular mouth",
+  "notes": "Hypothetical direct piston in an infinite baffle. Refine stations and cells for production.",
+  "nodes": {
+    "rear": 0.35,
+    "throat": 0
+  },
+  "drivers": {
+    "mid": {
+      "front": "throat",
+      "back": "rear",
+      "sd_cm2": 19.63495408,
+      "mmd_g": 1.8,
+      "cms_mm_N": 0.42,
+      "rms_Ns_m": 0.65,
+      "re_ohm": 5.6,
+      "le_mH": 0.09,
+      "bl_Tm": 4.2,
+      "volts": 2.83
+    }
+  },
+  "outlets": {
+    "throat": {
+      "area_cm2": 19.63495408
+    }
+  },
+  "angles_deg": [
+    [
+      0,
+      0
+    ],
+    [
+      30,
+      0
+    ],
+    [
+      0,
+      30
+    ],
+    [
+      45,
+      0
+    ],
+    [
+      0,
+      45
+    ],
+    [
+      60,
+      0
+    ],
+    [
+      0,
+      60
+    ]
+  ],
+  "goal": {
+    "target_db": 95,
+    "max_peak_mm": 1.5,
+    "max_duct_m_s": 15,
+    "max_w": 8,
+    "vary": {
+      "nodes.rear": [
+        0.12,
+        0.8
+      ],
+      "drivers.mid.volts": [
+        1.4,
+        4
+      ]
+    },
+    "budget": 64
+  },
+  "threads": 2,
+  "hz": [
+    800,
+    1250,
+    1700
+  ],
+  "horn3d": {
+    "cells": 8,
+    "sections_mm": [
+      [
+        0,
+        50,
+        50,
+        2.0
+      ],
+      [
+        15,
+        65,
+        56,
+        2.25
+      ],
+      [
+        30,
+        80,
+        62,
+        2.5
+      ],
+      [
+        45,
+        95,
+        68,
+        2.75
+      ],
+      [
+        60,
+        110,
+        74,
+        3.0
+      ],
+      [
+        75,
+        125,
+        80,
+        3.25
+      ],
+      [
+        90,
+        140,
+        86,
+        3.5
+      ],
+      [
+        105,
+        155,
+        92,
+        3.75
+      ],
+      [
+        120,
+        170,
+        98,
+        4.0
+      ]
+    ]
+  }
+}

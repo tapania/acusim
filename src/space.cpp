@@ -126,7 +126,7 @@ J room(const J& input) {
         require(!input.object_items().contains("omni_probe"),"omni_probe only applies to imported loads");
         p.points.clear(); p.probes.clear(); p.angles.clear();
         p.distance=1;
-        if(!p.mesh) p.warnings.push_back("An infinite baffle has zero rear radiation. Use a cabinet mesh for rear-wall effects.");
+        if(!p.mesh && (!p.spatial || p.spatial->baffled)) p.warnings.push_back("An infinite baffle has zero rear radiation. Use a cabinet mesh for rear-wall effects.");
     }
     std::vector<Ray> paths;
     List direct;

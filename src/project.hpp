@@ -2,6 +2,7 @@
 #include "acusim/model.hpp"
 #include "acusim/bem.hpp"
 #include "acusim/horn.hpp"
+#include "acusim/horn3d.hpp"
 #include "json11.hpp"
 #include <string>
 #include <map>
@@ -21,7 +22,7 @@ struct Knob {
 };
 struct Radiation {
     std::vector<Complex> load, field; // Pa per m^3/s
-    std::vector<Complex> mouth;
+    std::vector<Complex> mouth, surface;
     double power_error=0;
 };
 struct Project {
@@ -32,6 +33,9 @@ struct Project {
     std::vector<Knob> knobs;
     std::optional<bem::Mesh> mesh;
     std::optional<horn::Profile> waveguide;
+    std::optional<horn3d::Geometry> spatial;
+    double horn_area=0;
+    bool trace=false;
     std::vector<string> warnings,probes;
     std::vector<bem::Vec3> points;
     std::vector<Radiation> external;

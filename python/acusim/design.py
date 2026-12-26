@@ -4,7 +4,7 @@ import math
 import re
 
 __all__ = ["ts_driver", "piston_mass_g", "add_line", "cabinet_mesh", "add_cabinet", "probe_plane",
-           "horn_profile"]
+           "horn_profile", "horn3d_profile"]
 
 
 def _check(ok, message):
@@ -205,3 +205,32 @@ def horn_profile(kind, throat_radius_mm, mouth_radius_mm, length_mm=None, *,
             _check(type(value) is int and 1 <= value <= limit, f"invalid {name}")
             h[name] = value
     return h
+
+
+def horn3d_profile(kind, throat_mm, mouth_mm, length_mm, *, segments=12, cells=8,
+                   exponent=2, offset_mm=(0, 0), shell_mm=0):
+    """Loft from a round inlet to a superellipse. All sizes are full dimensions in mm."""
+    a = _number(throat_mm)
+    length = _number(length_mm)
+    _check(len(mouth_mm) == len(offset_mm) == 2, "expected width, height and x, y offsets")
+    b, c = (_number(x) for x in mouth_mm)
+    dx, dy = (_number(x, -1e5, 1e5) for x in offset_mm)
+    _check(kind in ("conical", "exponential", "oblate_spheroid"), "unknown 3D horn profile")
+    _check(type(segments) is int and 1 <= segments <= 256, "invalid number of segments")
+    _check(type(cells) is int and 2 <= cells <= 48 and cells % 2 == 0, "cells must be even")
+    _number(exponent, 1, 64)
+    _number(shell_mm, 0, 1e5)
+
+    def dimension(t, end):
+        if kind == "exponential":
+            return a * (end / a)**t
+        if kind == "oblate_spheroid":
+            return math.sqrt(a*a + (end*end - a*a)*t*t)
+        return a + (end-a)*t
+
+    rows = []
+    for i in range(segments+1):
+        t = i/segments
+        rows.append([t*length, dimension(t, b), dimension(t, c), 2+t*(exponent-2),
+                     (1-t)*dx, (1-t)*dy])
+    return dict(sections_mm=rows, cells=cells, shell_mm=shell_mm)

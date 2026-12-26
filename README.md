@@ -51,6 +51,19 @@ if choice["summary"]["feasible"]:
     print(polar["samples"][0]["listening_window_db"])
 ```
 
+## 3D horns
+
+[Build a 3D waveguide](docs/horn3d.md) from transverse sections or an arbitrary tagged surface. The solver couples the inner air to a flush aperture or a freestanding shell. It handles different horizontal and vertical coverage, curved lips, displaced throats and rear radiation from the free horn.
+
+```sh
+make -j4 all python
+build/acusim polar @horn3d > build/cuts.json
+build/acusim horn-mesh @horn3d > build/mesh.json
+PYTHONPATH=python python3 studies/horn3d/validate.py
+```
+
+[Measured comparison](studies/horn3d/README.md) against 36 anechoic beamwidths from two Electro-Voice horns gave mean absolute differences of 4.8° horizontally and 8.3° vertically. The geometry was reconstructed from sketches. A separate check on two circular horns gave 0.72 dB RMS over 108 off-axis levels.
+
 ## Baffled round horns
 
 ```sh
@@ -113,6 +126,7 @@ Use `@name` for an embedded example or `-` for stdin. Commands emit JSON on stdo
 | [passive](examples/passive.json) | How much moving mass should the radiator have? |
 | [bandpass](examples/bandpass.json) | Can two chambers and a single vent cover a specified passband? |
 | [quarterwave](examples/quarterwave.json) | Where should a driver tap a damped line? |
+| [horn3d](examples/horn3d.json) | How does an elliptical inlet transition to a rounded rectangular beam? |
 | [horn](examples/horn.json) | How does the flare change the beam, throat impedance and diaphragm travel? |
 | [tapped](examples/tapped.json) | How do two driver taps couple through an expanding horn? |
 | [two_way](examples/two_way.json) | What crossover, gain and delay flatten a monitor? |
@@ -141,7 +155,8 @@ Use `ac.examples()`, `ac.schema()` and `ac.validate(design)` for discovery. All 
 1. Start with a pressure network and baffled pistons for quick exploration. Driver feedback, straight and tapered ducts, coils, passive radiators and crossovers run on a compact compiled graph.
 2. Add [exterior BEM](docs/bem.md) when diffraction, rear radiation or mutual loading matters. Acusim solves one source basis per frequency and feeds the complex pressure loads back into the acoustic network.
 3. Choose the [axisymmetric horn](docs/horn.md) for a single circular aperture in a large baffle when the radial pressure distribution matters.
-4. Recheck on a denser frequency grid and finer mesh. Inspect motion, port speed and power outside the target band. Confirm with measurements before committing to tooling.
+4. Use [3D horns](docs/horn3d.md) for arbitrary flares or freestanding shells and compare both polar cuts.
+5. Recheck on a denser frequency grid and finer mesh. Inspect motion, port speed and power outside the target band. Confirm with measurements before committing to tooling.
 
 The network uses linear pistons, uniform chambers and 1D duct propagation. The horn domain also resolves radial waves. General 3D interior FEM, structural cone or cabinet modes, turbulent flow, thermal compression and detailed assembly checks remain outside its scope. Exterior BEM is experimental and can show spurious interior resonances. The project is suitable for screening and hypothesis testing. External checks so far cover selected small-signal drivers, enclosures and baffled round horns. There is no head-to-head AKABAK benchmark.
 

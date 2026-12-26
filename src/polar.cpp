@@ -232,7 +232,7 @@ J polar(const J& job) {
         require(!circuit.object_items().contains("vary"), "polar needs fixed crossover options from search.job");
     }
     auto p = compile(wrapped ? job["design"] : job);
-    bool imported = !p.external.empty(), baffled = !p.mesh && !imported;
+    bool imported = !p.external.empty(), baffled = !p.mesh && !imported && (!p.spatial || p.spatial->baffled);
     double distance = p.distance;
     if (imported) {
         require(!opt.object_items().count("sphere_order"), "sphere_order requires a generated field");
@@ -263,7 +263,7 @@ J polar(const J& job) {
     List rows;
     rows.reserve(p.hz.size());
     double max_delta = 0;
-    bool null_axis = false;
+    bool null_axis = false, power_warning=false;
     double scale = 4*pi*distance*distance/(p.model.air.rho*p.model.air.c);
     for (size_t k = 0; k < p.hz.size(); ++k) {
         auto& basis = study.at(k);
@@ -282,8 +282,19 @@ J polar(const J& job) {
             if (!std::isfinite(energy[a])) throw std::runtime_error("polar: non-finite pressure");
         }
         null_axis |= energy[grid.h[grid.half]] <= silence;
-        rows.emplace_back(grid.analyze(p.hz[k], energy, drop, baffled, scale, max_delta));
+        auto row=grid.analyze(p.hz[k], energy, drop, baffled, scale, max_delta);
+        if(p.spatial) {
+            double input_watts=basis.load[0].real()*std::norm(flow[0]);
+            row["throat_power_w"]=input_watts;
+            if(input_watts>0) {
+                double mismatch=row["sound_power_w"].number_value()/input_watts-1;
+                row["power_error_fraction"]=mismatch;
+                power_warning|=std::abs(mismatch)>.05;
+            } else power_warning|=input_watts<0;
+        }
+        rows.emplace_back(std::move(row));
     }
+    if(power_warning) p.warnings.push_back("Throat and radiated power differ by over 5% or input power is negative. Refine the mesh and angular quadrature.");
     if (max_delta > .25)
         p.warnings.push_back(imported ? "Coarser angular cuts shift power by over 0.25 dB. Use finer cuts."
                                       : "Coarser quadrature shifts power by over 0.25 dB. Increase sphere_order.");
@@ -291,7 +302,7 @@ J polar(const J& job) {
         p.warnings.push_back("Silent axis at some frequencies. Normalized cuts and beamwidths there are undefined.");
     Obj out{{"angles_deg",grid.angles}, {"step_deg",step}, {"beam_drop_db",drop},
             {"distance_m",distance ? J(distance) : J()},
-            {"radiation",imported ? "imported" : p.waveguide ? "axisymmetric_horn" : (baffled ? "baffled_pistons" : "bem")},
+            {"radiation",imported ? "imported" : p.spatial ? "horn3d" : p.waveguide ? "axisymmetric_horn" : (baffled ? "baffled_pistons" : "bem")},
             {"drive",with_crossover ? "crossover" : "individual"},
             {"power_method",imported ? "two_plane" : "gauss_legendre"},
             {"max_power_delta_db",max_delta}, {"warnings",p.warnings}, {"samples",std::move(rows)}};
@@ -300,7 +311,7 @@ J polar(const J& job) {
         out["sphere_points"] = int(grid.fine.weights.size());
     }
     if (p.mesh) out["mesh"] = study.metadata;
-    if (p.waveguide) out["horn"]=study.metadata;
+    if(p.horn_area) out["horn"]=study.metadata;
     return out;
 }
 }

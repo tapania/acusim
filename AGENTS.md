@@ -10,6 +10,8 @@ When designing a speaker, start with `make -j4`, `build/acusim list` and `build/
 
 For a single round horn in a large baffle, start from `@horn` and read [horn physics and resolution](docs/horn.md). Run `PYTHONPATH=python python3 studies/horn/replicate.py` after changing its acoustics. Check angular convergence and complex load independently of driver settings.
 
+For noncircular horns or finite shells, start from `@horn3d`. Check [surface tags and field coordinates](docs/horn3d.md), compare aperture and sphere power, and run `PYTHONPATH=python python3 studies/horn3d/validate.py` for the hardware comparison.
+
 For code changes, the public C++ headers use SI units, RMS phasors and exp(+jωt). JSON unit conversions belong in `src/project.cpp`. Update `src/schema.cpp`, examples and tests together for contract changes. Use `make -j4 test` and `make -j4 bench`. Compare both correctness and timing against a named reference. Check changes to acceleration against the augmented solver and include an independent analytical test for new physical formulas. See [Python builders](docs/builders.md) and [the experiment](docs/results.md).
 
 For a complete task input, run `build/acusim job NAME`. Use `analyze` to locate the limiting component and `tolerance` to test physical uncertainty. With passive filters inspect `crossover` limits and use the fixed `search.job` circuit for directivity. The room path calculation is separate from the polar predicted-room curve. See [workflow checks](docs/workflows.md) and [measurement import](docs/measure.md).

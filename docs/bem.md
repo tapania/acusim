@@ -2,6 +2,8 @@
 
 Use the experimental exterior boundary element solver when the cabinet shape or the location of multiple radiators matters. It predicts complex far-field directivity and the pressure each radiating patch exerts on every other patch. The returned loads let the network recompute cone motion under this pressure. Small meshes are useful for design comparisons. Confirm close calls by refinement and measurement.
 
+Use [horn3d](horn3d.md) for a dedicated throat, pressure and velocity matching at a shared aperture, thin walls and mirror-plane acceleration.
+
 ## Start with a cabinet
 
 Add these fields to a one-outlet project. Set the outlet area to 80 cm² for this example and omit its position.

@@ -25,6 +25,11 @@ def example(name="sealed"):
     return json.loads(_native.run("example", name))
 
 
+def horn_mesh(design):
+    """Expand a horn3d design into a reusable tagged triangle surface."""
+    return _run("horn-mesh", design)
+
+
 def validate(design):
     """Check inputs, topology and mesh without a frequency sweep."""
     return _run("validate", design)

@@ -61,6 +61,8 @@ Each key in `outlets` names an existing node. Give it `area_cm2` and optional `x
 
 A [horn](horn.md) accepts one outlet at the throat, a circular wall profile and optionally a mesh resolution. It replaces the piston radiation load and field. Omit `bem`, `boundary` and outlet offsets. Its air volume counts toward `max_litres` and the peak input speed counts toward `max_duct_m_s`.
 
+Use [horn3d](horn3d.md) for free-space or noncircular horns. It replaces the exterior radiation for one throat outlet. Its input, air volume and peak speed follow the same network rules as a round horn.
+
 ### Sweep and coordinates
 
 - `air` optionally sets `rho` in kg/m³ and `c` in m/s. Defaults are 1.204 and 343.
