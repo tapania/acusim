@@ -1,0 +1,65 @@
+#include "project.hpp"
+#include <sstream>
+#include <stdexcept>
+#include <iomanip>
+
+namespace acusim {
+namespace {
+const std::map<string,string> examples{
+#include "examples.inc"
+};
+string table(const J& result) {
+    std::ostringstream s;
+    s<<std::setprecision(15);
+    const auto& rows=result["samples"].array_items();
+    const auto& first=rows.front();
+    s<<"hz,azimuth_deg,elevation_deg,spl_db,pa_real,pa_imag,watts";
+    for(auto& [id,d]:first["drivers"].object_items()) {
+        s<<","<<id<<"_peak_mm";
+        if(!d["current_a"].is_null()) s<<","<<id<<"_z_real_ohm,"<<id<<"_z_imag_ohm";
+    }
+    for(auto& [id,d]:first["ducts"].object_items()) s<<","<<id<<"_peak_m_s";
+    s<<'\n';
+    for(auto& row:rows) {
+        size_t i=0;
+        for(auto& a:result["angles_deg"].array_items()) {
+            auto& field=row["fields"][i++];
+            s<<row["hz"].number_value()<<','<<a[0].number_value()<<','<<a[1].number_value()<<','
+             <<field["spl_db"].number_value()<<','<<field["pa"][0].number_value()<<','
+             <<field["pa"][1].number_value()<<','<<row["watts"].number_value();
+            for(auto& [id,d]:row["drivers"].object_items()) {
+                s<<','<<d["peak_mm"].number_value();
+                if(!d["current_a"].is_null()) {
+                    if(d["z_ohm"].is_null()) s<<",,";
+                    else s<<','<<d["z_ohm"][0].number_value()<<','<<d["z_ohm"][1].number_value();
+                }
+            }
+            for(auto& [id,d]:row["ducts"].object_items()) s<<','<<d["peak_m_s"].number_value();
+            s<<'\n';
+        }
+    }
+    return s.str();
+}
+}
+string execute(const string& action,const string& raw,bool summary,bool csv) {
+    if(csv && (summary || (action!="simulate" && action!="reference")))
+        throw std::invalid_argument("--csv requires a full simulate or reference");
+    if(summary && action!="simulate" && action!="reference")
+        throw std::invalid_argument("--summary needs simulate or reference");
+    if(action=="schema") return schema().dump();
+    if(action=="list") {
+        Obj names;
+        for(auto& [k,v]:examples) names[k]=parse(v)["name"];
+        return J(names).dump();
+    }
+    if(action=="example") {
+        auto it=examples.find(raw);
+        if(it==examples.end()) throw std::invalid_argument("unknown example, use list");
+        return it->second;
+    }
+    if(action!="validate" && action!="simulate" && action!="reference" && action!="optimize")
+        throw std::invalid_argument("unknown command "+action);
+    auto output=run(action,parse(raw),summary);
+    return csv?table(output):output.dump();
+}
+}

@@ -1,0 +1,252 @@
+#include "project.hpp"
+#include "acusim/network.hpp"
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <stdexcept>
+#include <set>
+
+namespace acusim {
+namespace {
+void require(bool ok,const string& msg) { if(!ok) throw std::invalid_argument(msg); }
+double get(const J& j,const string& k,double fallback=0) {
+    return j[k].is_null()?fallback:j[k].number_value();
+}
+int index(const std::vector<string>& ids,const string& id) {
+    auto it=std::find(ids.begin(),ids.end(),id);
+    require(it!=ids.end(),"unknown component or node '"+id+"'");
+    return int(it-ids.begin());
+}
+bem::Vec3 mm(const J& a) { return {a[0].number_value()*.001,a[1].number_value()*.001,a[2].number_value()*.001}; }
+
+void surface(Project& p,const J& b) {
+    if (b.is_null()) return;
+    if (!b["box_mm"].is_null()) {
+        require(b["vertices_mm"].is_null() && b["triangles"].is_null() && b["sources"].is_null() &&
+                p.outlets.size()==1,"bem.box_mm requires one outlet and no custom mesh");
+        p.mesh=bem::box(mm(b["box_mm"]),int(get(b,"divisions",4)));
+    } else {
+        require(b["divisions"].is_null() && !b["vertices_mm"].is_null() && !b["triangles"].is_null() &&
+                b["sources"].array_items().size()==p.outlets.size(),
+                "custom bem needs vertices_mm, triangles and one source per outlet");
+        std::vector<int> order;
+        for(auto& id:b["sources"].array_items()) order.push_back(index(p.outlets,id.string_value()));
+        require(std::set<int>(order.begin(),order.end()).size()==order.size(),"duplicate bem source");
+        p.mesh.emplace();
+        for(auto& v:b["vertices_mm"].array_items()) p.mesh->vertices.push_back(mm(v));
+        std::set<int> seen;
+        for(auto& t:b["triangles"].array_items()) {
+            int s=t[3].int_value();
+            require(s<int(order.size()),"bem source index out of range");
+            if(s>=0) seen.insert(s);
+            for(int i=0;i<3;i++) require(t[i].int_value()>=0 && t[i].int_value()<int(p.mesh->vertices.size()),
+                                       "bem vertex index out of range");
+            p.mesh->faces.push_back({{t[0].int_value(),t[1].int_value(),t[2].int_value()},s<0?-1:order[s]});
+        }
+        require(seen.size()==order.size(),"bem missing source faces");
+    }
+    auto info=bem::inspect(*p.mesh);
+    for(size_t i=0;i<info.area.size();++i)
+        if(std::abs(info.area[i]/p.model.outlets[i].area-1)>0.01)
+            p.warnings.push_back("Patch "+p.outlets[i]+" differs from its outlet area by >1%. Check volume-flow transformation.");
+    for(auto& o:p.model.outlets) require(o.x==0 && o.y==0 && o.z==0,"mesh sets source locations, remove outlet xyz_mm");
+    p.warnings.push_back("Experimental exterior BEM. Mesh patches replace piston areas and positions for radiation. Check mesh convergence and irregular frequencies.");
+}
+
+void frequencies(Project& p,const J& j) {
+    auto& sw=j["sweep"];
+    if(!j["hz"].is_null()) {
+        require(sw.is_null(),"choose hz or sweep");
+        for(auto& x:j["hz"].array_items()) {
+            require(p.hz.empty() || x.number_value()>p.hz.back(),"hz must increase strictly");
+            p.hz.push_back(x.number_value());
+        }
+    } else {
+        double a=get(sw,"start_hz",20),b=get(sw,"stop_hz",500);
+        int n=int(get(sw,"points",121));
+        require(a<b,"sweep.stop_hz must exceed start_hz");
+        for(int i=0;i<n;++i) p.hz.push_back(a*std::pow(b/a,double(i)/(n-1)));
+        p.hz.back()=b;
+    }
+    for(auto& pair:j["angles_deg"].array_items()) {
+        require(std::abs(pair[1].number_value())<=90,"elevation must be in [-90,90]");
+        p.angles.push_back({pair[0].number_value(),pair[1].number_value()});
+    }
+    if(p.angles.empty()) p.angles.push_back({0,0});
+    require(p.hz.size()*(p.angles.size()+p.nodes.size()+p.drivers.size()+p.ducts.size()+p.outlets.size())<=500000,
+            "sweep too large, split into smaller jobs");
+    p.threads=int(get(j,"threads",1));
+    p.distance=get(j,"distance_m",1);
+    auto& goal=j["goal"];
+    p.budget=int(get(goal,"budget",128));
+    p.seed=int(get(goal,"seed",0));
+    p.excursion=get(goal,"max_peak_mm");
+    p.speed=get(goal,"max_duct_m_s");
+    p.power=get(goal,"max_w");
+    p.litres=get(goal,"max_litres");
+    for(auto& off:goal["angle_offsets_db"].array_items()) p.offsets.push_back(off.number_value());
+    if(p.offsets.empty()) p.offsets.push_back(0);
+    require(p.offsets.size()<=p.angles.size(),"more angle targets than probes");
+    auto& curve=goal["curve"].array_items();
+    require(curve.empty() || goal["target_db"].is_null(),"choose curve or target_db");
+    double prev=0;
+    for(auto& pt:curve) {
+        require(pt[0].number_value()>prev && std::abs(pt[1].number_value())<=300,
+                "curve needs increasing positive Hz and dB within +/-300");
+        prev=pt[0].number_value();
+    }
+    size_t i=0;
+    for(double f:p.hz) {
+        if(curve.empty()) p.target.push_back(get(goal,"target_db",85));
+        else {
+            while(i+2<curve.size() && f>curve[i+1][0].number_value()) ++i;
+            double a=curve[i][0].number_value(),b=curve[i+1][0].number_value();
+            double t=std::clamp(std::log(f/a)/std::log(b/a),0.,1.);
+            p.target.push_back(std::lerp(curve[i][1].number_value(),curve[i+1][1].number_value(),t));
+        }
+    }
+}
+
+void variables(Project& p,const J& input) {
+    for(auto& [path,bounds]:input["goal"]["vary"].object_items()) {
+        double lo=bounds[0].number_value(),hi=bounds[1].number_value();
+        auto a=path.find('.'), b=path.find('.',a+1);
+        string group=path.substr(0,a), id=path.substr(a+1,b-a-1), key=path.substr(b+1);
+        auto& v=b==string::npos?input[group][id]:input[group][id][key];
+        require(a!=string::npos && v.is_number(),"vary requires existing numeric field: "+path);
+        Knob k{path,v.number_value(),lo,hi,{}};
+        require(lo<hi && lo<=k.initial && k.initial<=hi,"range must contain initial value: "+path);
+        if(group=="nodes" && b==string::npos) {
+            int i=index(p.nodes,id);
+            k.apply=[i](Model& m,double x){m.nodes[i].volume=x*.001;};
+        } else if(group=="ducts") {
+            int i=index(p.ducts,id);
+            if(key=="length_mm") k.apply=[i](Model& m,double x){m.ducts[i].length=x*.001;};
+            if(key=="loss_Np_m") k.apply=[i](Model& m,double x){m.ducts[i].loss=x;};
+            if(key=="area_cm2") k.apply=[i](Model& m,double x){
+                auto& d=m.ducts[i]; d.area=x*.0001; if(d.shape==Shape::cylinder)d.end_area=d.area;};
+            if(key=="end_cm2") k.apply=[i](Model& m,double x){m.ducts[i].end_area=x*.0001;};
+        } else if(group=="drivers") {
+            int i=index(p.drivers,id);
+            if(key=="mmd_g") k.apply=[i](Model& m,double x){m.drivers[i].mass=x*.001;};
+            if(key=="cms_mm_N") k.apply=[i](Model& m,double x){m.drivers[i].compliance=x*.001;};
+            if(key=="rms_Ns_m") k.apply=[i](Model& m,double x){m.drivers[i].damping=x;};
+            if(key=="volts") k.apply=[i](Model& m,double x){m.drivers[i].drive.volts=x;};
+            if(key=="delay_ms") k.apply=[i](Model& m,double x){m.drivers[i].drive.delay=x*.001;};
+            if(key=="cutoff_hz") k.apply=[i](Model& m,double x){m.drivers[i].drive.cutoff=x;};
+        }
+        require(bool(k.apply),"unsupported vary path "+path);
+        p.knobs.push_back(k);
+    }
+    if(!p.knobs.empty()) {
+        for(bool upper:{false,true}) {
+            std::vector<double> x;
+            Model m=p.model;
+            for(auto& k:p.knobs) {
+                x.push_back(upper?k.high:k.low);
+                k.apply(m,x.back());
+            }
+            validate_structure(tuned(input,p.knobs,x));
+            Network check(m);
+        }
+    }
+}
+}
+J tuned(const J& input,const std::vector<Knob>& knobs,const std::vector<double>& values) {
+    Obj root=input.object_items();
+    for(size_t i=0;i<knobs.size();++i) {
+        auto& path=knobs[i].path;
+        auto a=path.find('.'), b=path.find('.',a+1);
+        string group=path.substr(0,a), id=path.substr(a+1,b-a-1);
+        Obj parts=root[group].object_items();
+        if(b==string::npos) parts[id]=values.at(i);
+        else {
+            Obj part=parts[id].object_items();
+            part[path.substr(b+1)]=values.at(i);
+            parts[id]=std::move(part);
+        }
+        root[group]=std::move(parts);
+    }
+    return root;
+}
+
+Project compile(const J& j) {
+    validate_structure(j);
+    Project p;
+    auto& m=p.model;
+    m.air={get(j["air"],"rho",1.204),get(j["air"],"c",343)};
+    for(auto& [id,v]:j["nodes"].object_items()) {
+        p.nodes.push_back(id);
+        m.nodes.push_back({.001*v.number_value(),get(j["leaks"],id)});
+    }
+    for(auto& [id,v]:j["leaks"].object_items()) index(p.nodes,id);
+    auto node=[&](const J& o,const string& k){return index(p.nodes,o[k].string_value());};
+    bool active=false;
+    for(auto& [id,d]:j["drivers"].object_items()) {
+        Driver x;
+        x.front=node(d,"front"); x.back=node(d,"back");
+        x.area=get(d,"sd_cm2")*.0001; x.mass=get(d,"mmd_g")*.001;
+        x.compliance=get(d,"cms_mm_N")*.001; x.damping=get(d,"rms_Ns_m"); x.bl=get(d,"bl_Tm");
+        if(x.bl==0) {
+            for(auto k:{"re_ohm","le_mH","volts","delay_ms","filter","cutoff_hz"})
+                require(d[k].is_null(),id+": passive radiator cannot have "+k);
+            x.re=1; x.le=0; x.drive.volts=0;
+        } else {
+            require(!d["re_ohm"].is_null(),id+": active driver requires re_ohm");
+            x.re=get(d,"re_ohm"); x.le=.001*get(d,"le_mH");
+            x.drive={get(d,"volts",2.83),get(d,"delay_ms")*.001,get(d,"cutoff_hz")};
+            auto& f=d["filter"].string_value();
+            if(f=="lowpass2") x.drive.filter=Filter::lowpass2;
+            if(f=="highpass2") x.drive.filter=Filter::highpass2;
+            if(f=="lowpass4") x.drive.filter=Filter::lowpass4;
+            if(f=="highpass4") x.drive.filter=Filter::highpass4;
+            require((x.drive.filter==Filter::none)==(x.drive.cutoff==0),id+": specify cutoff_hz and filter together");
+            active=true;
+        }
+        p.xmax.push_back(get(d,"xmax_mm"));
+        p.drivers.push_back(id); m.drivers.push_back(x);
+    }
+    require(active,"at least one active driver is required");
+    for(auto& [id,d]:j["ducts"].object_items()) {
+        auto& s=d["shape"].string_value();
+        Shape shape=s=="conical"?Shape::conical:s=="exponential"?Shape::exponential:Shape::cylinder;
+        require((shape==Shape::cylinder)==d["end_cm2"].is_null(),id+": specify end_cm2 only for tapered ducts");
+        p.ducts.push_back(id);
+        double area=get(d,"area_cm2");
+        m.ducts.push_back({node(d,"from"),node(d,"to"),get(d,"length_mm")*.001,area*.0001,
+                          get(d,"end_cm2",area)*.0001,get(d,"loss_Np_m"),shape});
+    }
+    for(auto& [id,o]:j["outlets"].object_items()) {
+        auto xyz=mm(o["xyz_mm"]);
+        m.outlets.push_back({index(p.nodes,id),get(o,"area_cm2")*.0001,xyz[0],xyz[1],xyz[2]});
+        p.outlets.push_back(id);
+    }
+    Network validation(m);
+    frequencies(p,j);
+    surface(p,j["bem"]);
+    variables(p,j);
+    if(!p.mesh) {
+        for(auto angle:p.angles) if(std::abs(angle[0])>90 && std::abs(angle[1])<90) {
+            p.warnings.push_back("Behind an infinite baffle pressure is zero. Use bem for a rear response.");
+            break;
+        }
+    }
+    // A closed junction behind a single piston imposes zero flow.
+    for(size_t i=0;i<m.nodes.size();++i) {
+        if(m.nodes[i].volume>0 || m.nodes[i].leakage>0) continue;
+        int endpoints=0;
+        for(auto& d:m.drivers) endpoints+=d.front==int(i) || d.back==int(i);
+        for(auto& d:m.ducts) if(d.from==int(i) || d.to==int(i)) endpoints+=2;
+        for(auto& o:m.outlets) if(o.node==int(i)) endpoints+=2;
+        if(endpoints==1) p.warnings.push_back("Junction "+p.nodes[i]+" blocks its only piston. Check volume or add an outlet.");
+    }
+    if(!p.mesh && m.outlets.size()>1)
+        p.warnings.push_back("Piston outlets sum coherently but neglect mutual loading. Use bem for a coupled exterior.");
+    for(size_t i=0;i<m.ducts.size();++i) {
+        auto& d=m.ducts[i];
+        if(2*p.hz.back()*std::sqrt(std::numbers::pi*std::max(d.area,d.end_area))/m.air.c>=1.841)
+            p.warnings.push_back("Duct "+p.ducts[i]+" reaches the first circular higher mode. Check plane-wave validity.");
+    }
+    return p;
+}
+}

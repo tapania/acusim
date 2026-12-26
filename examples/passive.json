@@ -1,0 +1,75 @@
+{
+  "name": "Mass-tuned passive radiator",
+  "nodes": {
+    "box": 5,
+    "front": 0,
+    "pr": 0
+  },
+  "drivers": {
+    "woofer": {
+      "front": "front",
+      "back": "box",
+      "sd_cm2": 80,
+      "mmd_g": 12,
+      "cms_mm_N": 0.8,
+      "rms_Ns_m": 1.1,
+      "re_ohm": 5.8,
+      "le_mH": 0.4,
+      "bl_Tm": 6.5,
+      "volts": 2.83
+    },
+    "radiator": {
+      "front": "pr",
+      "back": "box",
+      "sd_cm2": 125,
+      "mmd_g": 30,
+      "cms_mm_N": 1.2,
+      "rms_Ns_m": 1.5,
+      "bl_Tm": 0
+    }
+  },
+  "outlets": {
+    "front": {
+      "area_cm2": 80,
+      "xyz_mm": [
+        0,
+        0,
+        0
+      ]
+    },
+    "pr": {
+      "area_cm2": 125,
+      "xyz_mm": [
+        0,
+        -144,
+        0
+      ]
+    }
+  },
+  "sweep": {
+    "start_hz": 40,
+    "stop_hz": 300,
+    "points": 121
+  },
+  "goal": {
+    "target_db": 86,
+    "max_peak_mm": 5,
+    "max_duct_m_s": 17,
+    "max_w": 20,
+    "vary": {
+      "drivers.radiator.mmd_g": [
+        20,
+        120
+      ],
+      "nodes.box": [
+        4,
+        14
+      ],
+      "drivers.woofer.volts": [
+        2,
+        5
+      ]
+    },
+    "budget": 256
+  }
+}

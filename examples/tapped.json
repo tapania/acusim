@@ -1,0 +1,103 @@
+{
+  "name": "Two-tap expanding horn",
+  "nodes": {
+    "closed": 0,
+    "box": 0,
+    "bend": 0,
+    "front": 0,
+    "mouth": 0
+  },
+  "drivers": {
+    "woofer": {
+      "front": "front",
+      "back": "box",
+      "sd_cm2": 80,
+      "mmd_g": 12,
+      "cms_mm_N": 0.8,
+      "rms_Ns_m": 1.1,
+      "re_ohm": 5.8,
+      "le_mH": 0.4,
+      "bl_Tm": 6.5,
+      "volts": 2.83
+    }
+  },
+  "outlets": {
+    "mouth": {
+      "area_cm2": 400,
+      "xyz_mm": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "sweep": {
+    "start_hz": 35,
+    "stop_hz": 135,
+    "points": 121
+  },
+  "goal": {
+    "target_db": 91,
+    "max_peak_mm": 5,
+    "max_duct_m_s": 17,
+    "max_w": 20,
+    "vary": {
+      "ducts.stub.length_mm": [
+        80,
+        480
+      ],
+      "ducts.first.length_mm": [
+        410,
+        1290
+      ],
+      "ducts.second.length_mm": [
+        420,
+        1300
+      ],
+      "ducts.bell.length_mm": [
+        110,
+        600
+      ]
+    },
+    "budget": 512
+  },
+  "notes": "One cone bridges two positions along the same line. The closed end is a zero-volume junction. Dimensions along the acoustic centerline, no bend correction.",
+  "ducts": {
+    "stub": {
+      "from": "closed",
+      "to": "box",
+      "length_mm": 210,
+      "area_cm2": 42,
+      "loss_Np_m": 0.07,
+      "end_cm2": 50,
+      "shape": "conical"
+    },
+    "first": {
+      "from": "box",
+      "to": "bend",
+      "length_mm": 740,
+      "area_cm2": 50,
+      "loss_Np_m": 0.07,
+      "end_cm2": 98,
+      "shape": "exponential"
+    },
+    "second": {
+      "from": "bend",
+      "to": "front",
+      "length_mm": 890,
+      "area_cm2": 98,
+      "loss_Np_m": 0.07,
+      "end_cm2": 185,
+      "shape": "exponential"
+    },
+    "bell": {
+      "from": "front",
+      "to": "mouth",
+      "length_mm": 310,
+      "area_cm2": 185,
+      "loss_Np_m": 0.07,
+      "end_cm2": 400,
+      "shape": "conical"
+    }
+  }
+}

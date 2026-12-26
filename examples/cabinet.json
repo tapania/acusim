@@ -1,0 +1,116 @@
+{
+  "name": "Sealed monitor with exterior diffraction",
+  "nodes": {
+    "box": 5,
+    "front": 0
+  },
+  "drivers": {
+    "woofer": {
+      "front": "front",
+      "back": "box",
+      "sd_cm2": 80,
+      "mmd_g": 12,
+      "cms_mm_N": 0.8,
+      "rms_Ns_m": 1.1,
+      "re_ohm": 5.8,
+      "le_mH": 0.4,
+      "bl_Tm": 6.5,
+      "volts": 2.83
+    }
+  },
+  "outlets": {
+    "front": {
+      "area_cm2": 80,
+      "xyz_mm": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "sweep": {
+    "start_hz": 45,
+    "stop_hz": 650,
+    "points": 13
+  },
+  "goal": {
+    "target_db": 80,
+    "max_peak_mm": 5,
+    "max_duct_m_s": 17,
+    "max_w": 20,
+    "vary": {
+      "nodes.box": [
+        2,
+        5.5
+      ],
+      "drivers.woofer.volts": [
+        1.5,
+        4
+      ]
+    },
+    "budget": 48
+  },
+  "notes": "A rectangular 80 cm2 source on a 192-panel cabinet. Vary net back volume via an internal partition.",
+  "angles_deg": [
+    [
+      0,
+      0
+    ],
+    [
+      15,
+      0
+    ],
+    [
+      30,
+      0
+    ],
+    [
+      45,
+      0
+    ],
+    [
+      60,
+      0
+    ],
+    [
+      75,
+      0
+    ],
+    [
+      90,
+      0
+    ],
+    [
+      105,
+      0
+    ],
+    [
+      120,
+      0
+    ],
+    [
+      135,
+      0
+    ],
+    [
+      150,
+      0
+    ],
+    [
+      165,
+      0
+    ],
+    [
+      180,
+      0
+    ]
+  ],
+  "bem": {
+    "box_mm": [
+      160,
+      200,
+      260
+    ],
+    "divisions": 4
+  }
+}

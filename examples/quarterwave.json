@@ -1,0 +1,87 @@
+{
+  "name": "Tapered quarter-wave line",
+  "nodes": {
+    "cap": 0,
+    "box": 0,
+    "mouth": 0,
+    "front": 0
+  },
+  "drivers": {
+    "woofer": {
+      "front": "front",
+      "back": "box",
+      "sd_cm2": 80,
+      "mmd_g": 12,
+      "cms_mm_N": 0.8,
+      "rms_Ns_m": 1.1,
+      "re_ohm": 5.8,
+      "le_mH": 0.4,
+      "bl_Tm": 6.5,
+      "volts": 2.83
+    }
+  },
+  "outlets": {
+    "mouth": {
+      "area_cm2": 55,
+      "xyz_mm": [
+        0,
+        -140,
+        0
+      ]
+    },
+    "front": {
+      "area_cm2": 80,
+      "xyz_mm": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "sweep": {
+    "start_hz": 42,
+    "stop_hz": 260,
+    "points": 121
+  },
+  "goal": {
+    "target_db": 85,
+    "max_peak_mm": 5,
+    "max_duct_m_s": 17,
+    "max_w": 20,
+    "vary": {
+      "ducts.stub.length_mm": [
+        100,
+        650
+      ],
+      "ducts.line.length_mm": [
+        650,
+        1600
+      ],
+      "ducts.line.loss_Np_m": [
+        0.05,
+        1
+      ]
+    },
+    "budget": 256
+  },
+  "ducts": {
+    "stub": {
+      "from": "cap",
+      "to": "box",
+      "length_mm": 380,
+      "area_cm2": 180,
+      "loss_Np_m": 0.32,
+      "end_cm2": 145,
+      "shape": "conical"
+    },
+    "line": {
+      "from": "box",
+      "to": "mouth",
+      "length_mm": 990,
+      "area_cm2": 145,
+      "loss_Np_m": 0.32,
+      "end_cm2": 55,
+      "shape": "conical"
+    }
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "name": "Fourth-order bandpass",
+  "nodes": {
+    "box": 5,
+    "front": 3,
+    "mouth": 0
+  },
+  "drivers": {
+    "woofer": {
+      "front": "front",
+      "back": "box",
+      "sd_cm2": 80,
+      "mmd_g": 12,
+      "cms_mm_N": 0.8,
+      "rms_Ns_m": 1.1,
+      "re_ohm": 5.8,
+      "le_mH": 0.4,
+      "bl_Tm": 6.5,
+      "volts": 2.83
+    }
+  },
+  "outlets": {
+    "mouth": {
+      "area_cm2": 25,
+      "xyz_mm": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "sweep": {
+    "start_hz": 50,
+    "stop_hz": 150,
+    "points": 121
+  },
+  "goal": {
+    "target_db": 87,
+    "max_peak_mm": 5,
+    "max_duct_m_s": 17,
+    "max_w": 20,
+    "vary": {
+      "nodes.box": [
+        2,
+        12
+      ],
+      "nodes.front": [
+        1,
+        9
+      ],
+      "ducts.vent.length_mm": [
+        40,
+        400
+      ]
+    },
+    "budget": 256
+  },
+  "ducts": {
+    "vent": {
+      "from": "front",
+      "to": "mouth",
+      "length_mm": 160,
+      "area_cm2": 25,
+      "loss_Np_m": 0.07
+    }
+  }
+}

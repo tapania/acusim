@@ -1,0 +1,116 @@
+{
+  "name": "Active two-way monitor",
+  "nodes": {
+    "box": 5,
+    "front": 0,
+    "cup": 0.04,
+    "dome": 0
+  },
+  "drivers": {
+    "woofer": {
+      "front": "front",
+      "back": "box",
+      "sd_cm2": 80,
+      "mmd_g": 12,
+      "cms_mm_N": 0.8,
+      "rms_Ns_m": 1.1,
+      "re_ohm": 5.8,
+      "le_mH": 0.4,
+      "bl_Tm": 6.5,
+      "volts": 2.83,
+      "filter": "lowpass4",
+      "cutoff_hz": 2100,
+      "delay_ms": 0
+    },
+    "tweeter": {
+      "front": "dome",
+      "back": "cup",
+      "sd_cm2": 6,
+      "mmd_g": 0.32,
+      "cms_mm_N": 0.16,
+      "rms_Ns_m": 0.5,
+      "re_ohm": 5,
+      "le_mH": 0.03,
+      "bl_Tm": 2.3,
+      "volts": 2.35,
+      "filter": "highpass4",
+      "cutoff_hz": 2100,
+      "delay_ms": 0.02
+    }
+  },
+  "outlets": {
+    "front": {
+      "area_cm2": 80,
+      "xyz_mm": [
+        0,
+        -45,
+        -18
+      ]
+    },
+    "dome": {
+      "area_cm2": 6,
+      "xyz_mm": [
+        0,
+        45,
+        0
+      ]
+    }
+  },
+  "sweep": {
+    "start_hz": 500,
+    "stop_hz": 8500,
+    "points": 121
+  },
+  "goal": {
+    "target_db": 85,
+    "max_peak_mm": 5,
+    "max_duct_m_s": 17,
+    "max_w": 20,
+    "vary": {
+      "drivers.tweeter.volts": [
+        0.4,
+        5
+      ],
+      "drivers.tweeter.delay_ms": [
+        0,
+        0.3
+      ],
+      "drivers.tweeter.cutoff_hz": [
+        1600,
+        3200
+      ],
+      "drivers.woofer.cutoff_hz": [
+        1500,
+        3000
+      ]
+    },
+    "budget": 256
+  },
+  "notes": "Ideal rigid pistons. Inspect vertical lobing. Fit real driver responses before choosing a crossover.",
+  "angles_deg": [
+    [
+      0,
+      0
+    ],
+    [
+      30,
+      0
+    ],
+    [
+      60,
+      0
+    ],
+    [
+      0,
+      15
+    ],
+    [
+      0,
+      -15
+    ],
+    [
+      0,
+      30
+    ]
+  ]
+}
