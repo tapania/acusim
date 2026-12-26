@@ -33,6 +33,7 @@ J detail(const Project& p,const Model& m,const Sample& s,const Radiation& r,doub
         Obj dr{{"velocity_m_s",phasor(s.velocity[i])},
                {"peak_mm",std::abs(s.velocity[i])*1000*std::numbers::sqrt2/(2*pi*hz)}};
         if(d.bl>0) {
+            dr["voltage_v"]=phasor(u);
             dr["current_a"]=phasor(s.current[i]);
             dr["watts"]=std::real(u*std::conj(s.current[i]));
             dr["z_ohm"]=std::abs(s.current[i])>1e-25 ? J(phasor(u/s.current[i])) : J();
@@ -50,7 +51,7 @@ J detail(const Project& p,const Model& m,const Sample& s,const Radiation& r,doub
                {"ducts",std::move(ducts)},{"watts",watts}};
 }
 }
-Study::Study(const Project& design):p(design),basis(p.hz.size()) {
+Study::Study(const Project& design):p(design) {
     // Interleave extremes and midpoints. A partial nonnegative objective
     // provides a lower bound before visiting every frequency.
     order.push_back(0);
@@ -62,6 +63,8 @@ Study::Study(const Project& design):p(design),basis(p.hz.size()) {
         int mid=(a+b)/2; order.push_back(mid);
         q.emplace_back(a,mid); q.emplace_back(mid,b);
     }
+    if(!p.external.empty()) return;
+    generated.resize(p.hz.size());
     auto& m=p.model;
     const auto n=m.outlets.size();
     std::vector<bem::Vec3> dirs;
@@ -71,8 +74,8 @@ Study::Study(const Project& design):p(design),basis(p.hz.size()) {
     }
     if(n*p.angles.size()*p.hz.size()+(p.mesh?n*n*p.hz.size():0)>8000000)
         throw std::invalid_argument("radiation cache too large, split this sweep");
-    parallel(p.threads,int(basis.size()),[&](int,int k){
-        auto& r=basis[k];
+    parallel(p.threads,int(generated.size()),[&](int,int k){
+        auto& r=generated[k];
         double f=p.hz[k];
         if(p.mesh) {
             auto b=bem::solve(*p.mesh,f,dirs,p.distance,m.air.rho,m.air.c);
@@ -97,21 +100,81 @@ Study::Study(const Project& design):p(design),basis(p.hz.size()) {
 }
 Obj Score::summary() const {
     return {{"air_litres",litres},{"feasible",violation==0},{"worst_fraction_over_limit",violation},
-            {"rmse_db",std::sqrt(squared/count)},{"min_db",low},{"max_db",high},
+            {"rmse_db",std::sqrt(squared/scored)},{"min_db",low},{"max_db",high},
             {"max_peak_mm",peak_mm},{"max_duct_m_s",speed},{"max_w",watts},
-            {"frequencies",count},{"pivoted_solves",pivoted}};
+            {"frequencies",count},{"in_band",scored},{"pivoted_solves",pivoted}};
 }
 void Trial::set(const Project& p,const std::vector<double>& x) {
     for(size_t i=0;i<x.size();++i) p.knobs[i].apply(model,x[i]);
     if(!drives) net.retune(model);
 }
-Score Trial::evaluate(const Study& study,const Score* cutoff,List* rows,bool reference) {
+// Only retain extrema. This keeps diagnose independent of the number of
+// frequency samples in the output, including sweeps with many field probes.
+struct Diagnostics {
+    struct Peak {
+        double value=-1e300, hz=0;
+        void add(double v,double f) { if(v>value) {value=v; hz=f;} }
+        Obj result(double cap=0,double factor=20) const {
+            Obj o{{"value",value},{"hz",hz}};
+            if(cap>0) {
+                o["limit"]=cap;
+                o["exceeded"]=value>cap;
+                if(value>0) o["margin_db"]=factor*(std::log10(cap)-std::log10(value));
+            }
+            return o;
+        }
+    };
+    struct Motor { Peak travel, current, voltage; };
+    struct Field { Peak high, neg_low, error; };
+    std::vector<Motor> motors;
+    std::vector<Field> fields;
+    std::vector<Peak> speeds;
+    Peak power;
+    explicit Diagnostics(const Project& p):
+        motors(p.drivers.size()),fields(p.angles.size()),speeds(p.ducts.size()) {}
+
+    Obj result(const Project& p) const {
+        Obj drivers,ducts;
+        List responses;
+        for(size_t i=0;i<motors.size();++i) {
+            double cap=p.xmax[i];
+            if(p.excursion>0 && (!cap || p.excursion<cap)) cap=p.excursion;
+            auto& m=motors[i];
+            Obj metrics{{"peak_mm",m.travel.result(cap)}};
+            if(p.model.drivers[i].bl>0) {
+                metrics["rms_a"]=m.current.result(p.imax[i]);
+                metrics["rms_v"]=m.voltage.result(p.vmax[i]);
+            }
+            drivers[p.drivers[i]]=metrics;
+        }
+        for(size_t i=0;i<speeds.size();++i)
+            ducts[p.ducts[i]]=Obj{{"peak_m_s",speeds[i].result(p.speed)}};
+        for(size_t a=0;a<fields.size();++a) {
+            auto [high,low,err]=fields[a];
+            low.value=-low.value;
+            Obj item{{"min_db",low.result()},{"max_db",high.result()},
+                     {"span_db",high.value-low.value}};
+            if(a<p.offsets.size()) item["worst_absolute_error_db"]=err.result();
+            if(!p.probes.empty()) item["probe"]=p.probes[a];
+            else item["angles_deg"]=p.angles[a];
+            responses.push_back(std::move(item));
+        }
+        return {{"drivers",drivers},{"ducts",ducts},{"responses",responses},
+                {"total_w",power.result(p.power,10)},
+                {"evaluated_band_hz",List{p.hz[p.band_begin],p.hz[p.band_end-1]}},
+                {"limit_sweep_hz",List{p.hz.front(),p.hz.back()}}};
+    }
+};
+
+Score Trial::evaluate(const Study& study,const Score* cutoff,List* rows,bool reference,
+                      Diagnostics* feedback) {
     const Project& p=study.p;
     Score score;
     auto limit=[&](double value,double maximum) {
         if(!std::isfinite(value)) throw std::runtime_error("non-finite metric");
         if(maximum>0) score.violation=std::max(score.violation,value/maximum-1);
     };
+    score.litres=p.external_litres;
     for(auto& node:model.nodes) score.litres+=1000*node.volume;
     for(auto& d:model.ducts) {
         double a=d.area,b=d.end_area,mean=a;
@@ -122,39 +185,62 @@ Score Trial::evaluate(const Study& study,const Score* cutoff,List* rows,bool ref
     }
     limit(score.litres,p.litres);
     for(size_t t=0;t<p.hz.size();++t) {
-        const size_t k=rows?t:study.order[t];
+        const size_t k=(rows || feedback)?t:study.order[t];
         double f=p.hz[k];
-        auto& r=study.basis[k];
+        auto& r=study.at(k);
         if(drives) drives->mix(k,f,model,sample);
         else {
-            if(p.mesh) net.solve_loaded(f,sample,r.load);
+            if(!r.load.empty()) net.solve_loaded(f,sample,r.load);
             else net.solve(f,sample,reference);
             score.pivoted+=net.used_reference();
         }
-        double level=spl(probe(r,sample,0));
-        score.low=std::min(score.low,level);
-        score.high=std::max(score.high,level);
-        double contribution=0;
-        for(size_t a=0;a<p.offsets.size();++a) {
-            double err=(a?spl(probe(r,sample,a)):level)-p.target[k]-p.offsets[a];
-            contribution+=err*err;
+        if(k>=p.band_begin && k<p.band_end) {
+            ++score.scored;
+            double level=spl(probe(r,sample,0));
+            score.low=std::min(score.low,level);
+            score.high=std::max(score.high,level);
+            double contribution=0;
+            size_t count=feedback?p.angles.size():p.offsets.size();
+            for(size_t a=0;a<count;++a) {
+                double db=a?spl(probe(r,sample,a)):level;
+                if(feedback) {
+                    feedback->fields[a].high.add(db,f);
+                    feedback->fields[a].neg_low.add(-db,f);
+                }
+                if(a<p.offsets.size()) {
+                    double err=db-p.target[k]-p.offsets[a];
+                    contribution+=err*err;
+                    if(feedback) feedback->fields[a].error.add(std::abs(err),f);
+                }
+            }
+            score.squared+=contribution/p.offsets.size();
         }
-        score.squared+=contribution/p.offsets.size();
         double power=0;
         for(size_t i=0;i<model.drivers.size();++i) {
             auto& d=model.drivers[i];
             auto v=physics::voltage(d.drive,f);
+            if(p.vmax[i]) limit(std::abs(v),p.vmax[i]);
+            if(p.imax[i]) limit(std::abs(sample.current[i]),p.imax[i]);
             power+=std::real(v*std::conj(sample.current[i]));
             double peak=std::abs(sample.velocity[i])*(1000*std::numbers::sqrt2/(2*pi*f));
+            if(feedback) {
+                auto& m=feedback->motors[i];
+                m.travel.add(peak,f);
+                m.current.add(std::abs(sample.current[i]),f);
+                m.voltage.add(std::abs(v),f);
+            }
             limit(peak,p.xmax[i]);
             score.peak_mm=std::max(score.peak_mm,peak);
         }
         score.watts=std::max(score.watts,power);
         for(size_t i=0;i<model.ducts.size();++i) {
             auto& d=model.ducts[i];
-            score.speed=std::max(score.speed,std::numbers::sqrt2*std::max(
-                std::abs(sample.duct_in[i])/d.area,std::abs(sample.duct_out[i])/d.end_area));
+            double speed=std::numbers::sqrt2*std::max(
+                std::abs(sample.duct_in[i])/d.area,std::abs(sample.duct_out[i])/d.end_area);
+            score.speed=std::max(score.speed,speed);
+            if(feedback) feedback->speeds[i].add(speed,f);
         }
+        if(feedback) feedback->power.add(power,f);
         limit(score.watts,p.power);
         limit(score.peak_mm,p.excursion);
         limit(score.speed,p.speed);
@@ -169,6 +255,11 @@ J run(const string& action,const J& input,bool summary) {
     auto p=compile(input);
     Obj answer{{"warnings",p.warnings},{"angles_deg",p.angles},{"distance_m",p.distance},
                {"radiation",p.mesh?"bem":"baffled_pistons"}};
+    if(!p.external.empty()) {
+        answer.erase("angles_deg"); answer.erase("distance_m");
+        answer["radiation"]="imported";
+        answer["probes"]=p.probes;
+    }
     if(action=="validate") {
         answer["valid"]=true;
         answer["frequency_count"]=int(p.hz.size());
@@ -186,11 +277,15 @@ J run(const string& action,const J& input,bool summary) {
     if(action=="optimize") {
         J result=optimize(study,input);
         answer.insert(result.object_items().begin(),result.object_items().end());
-    } else if(action=="simulate" || action=="reference") {
+    } else if(action=="simulate" || action=="reference" || action=="diagnose") {
         List rows;
         Trial sim(p.model);
-        answer["summary"]=sim.evaluate(study,nullptr,summary?nullptr:&rows,action=="reference").summary();
-        if(!summary) answer["samples"]=std::move(rows);
+        std::optional<Diagnostics> feedback;
+        if(action=="diagnose") feedback.emplace(p);
+        answer["summary"]=sim.evaluate(study,nullptr,(summary || feedback)?nullptr:&rows,
+                                       action=="reference",feedback?&*feedback:nullptr).summary();
+        if(feedback) answer["diagnostics"]=feedback->result(p);
+        else if(!summary) answer["samples"]=std::move(rows);
     } else throw std::invalid_argument("unknown command "+action);
     return answer;
 }

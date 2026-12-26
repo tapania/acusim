@@ -13,7 +13,8 @@ string table(const J& result) {
     s<<std::setprecision(15);
     const auto& rows=result["samples"].array_items();
     const auto& first=rows.front();
-    s<<"hz,azimuth_deg,elevation_deg,spl_db,pa_real,pa_imag,watts";
+    bool imported=result["probes"].is_array();
+    s<<(imported?"hz,probe":"hz,azimuth_deg,elevation_deg")<<",spl_db,pa_real,pa_imag,watts";
     for(auto& [id,d]:first["drivers"].object_items()) {
         s<<","<<id<<"_peak_mm";
         if(!d["current_a"].is_null()) s<<","<<id<<"_z_real_ohm,"<<id<<"_z_imag_ohm";
@@ -22,10 +23,12 @@ string table(const J& result) {
     s<<'\n';
     for(auto& row:rows) {
         size_t i=0;
-        for(auto& a:result["angles_deg"].array_items()) {
+        for(auto& a:result[imported?"probes":"angles_deg"].array_items()) {
             auto& field=row["fields"][i++];
-            s<<row["hz"].number_value()<<','<<a[0].number_value()<<','<<a[1].number_value()<<','
-             <<field["spl_db"].number_value()<<','<<field["pa"][0].number_value()<<','
+            s<<row["hz"].number_value()<<',';
+            if(imported) s<<a.string_value();
+            else s<<a[0].number_value()<<','<<a[1].number_value();
+            s<<','<<field["spl_db"].number_value()<<','<<field["pa"][0].number_value()<<','
              <<field["pa"][1].number_value()<<','<<row["watts"].number_value();
             for(auto& [id,d]:row["drivers"].object_items()) {
                 s<<','<<d["peak_mm"].number_value();
@@ -57,7 +60,7 @@ string execute(const string& action,const string& raw,bool summary,bool csv) {
         if(it==examples.end()) throw std::invalid_argument("unknown example, use list");
         return it->second;
     }
-    if(action!="validate" && action!="simulate" && action!="reference" && action!="optimize")
+    if(action!="validate" && action!="diagnose" && action!="simulate" && action!="reference" && action!="optimize")
         throw std::invalid_argument("unknown command "+action);
     auto output=run(action,parse(raw),summary);
     return csv?table(output):output.dump();

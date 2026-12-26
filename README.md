@@ -14,6 +14,16 @@ build/acusim optimize @cardioid --best | build/acusim simulate - --csv > array.c
 
 On a finer 768-triangle mesh, the selected settings produced **14.2–15.5 dB front-to-back difference** at seven new frequencies between 98 and 203 Hz. The largest change in that difference from the 192-triangle grid was 0.105 dB. The side response gets louder relative to the front at higher frequencies. This is a linear simulation of hypothetical drivers. [Reproduce the experiment and see its limits](docs/results.md).
 
+## Lumi VII
+
+[Reproduce a two-way active floorstander](studies/lumi/README.md) with a vented bass chamber, a resistive slotted head, coupled acoustic loads and two 48 kHz biquad cascades. The included 24-frequency refinement check runs offline. The full study uses the original design archive.
+
+```sh
+build/acusim diagnose studies/lumi/check.acusim.json
+```
+
+`diagnose` locates response extrema and reports excursion, current, voltage, input power and duct speed peaks with their frequencies. Set `goal.band_hz` to score a passband while retaining overload checks across the sweep. [Compare a measured trace](docs/design.md#measurement-comparison) to separate gain offset from response shape.
+
 ## Build
 
 Use GNU Make, a C++20 compiler with floating-point `from_chars` and `to_chars`, POSIX threads, and Python 3.10+ to embed the examples. The native executable runs without Python. The extension requires CPython development headers. Tested with GCC 14.2 and CPython 3.12 on Linux x86-64.
@@ -35,6 +45,7 @@ build/acusim list
 build/acusim schema > design.schema.json
 build/acusim example reflex | python3 -m json.tool > design.json
 build/acusim validate design.json
+build/acusim diagnose design.json
 build/acusim simulate design.json --summary
 build/acusim optimize design.json > search.json
 python3 -c 'import json; r=json.load(open("search.json")); print(r["best"],r["values"])'

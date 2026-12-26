@@ -39,10 +39,14 @@ Each named driver injects volume flow at `front` and withdraws it at `back` for 
 | `volts` | V RMS | Signed source before filters, default 2.83 |
 | `delay_ms` | ms | Nonnegative delay, default 0 |
 | `filter` | | `none`, `lowpass2`, `highpass2`, `lowpass4` or `highpass4` |
-| `cutoff_hz` | Hz | Required only when filtered |
+| `cutoff_hz` | Hz | Required for an analog filter |
+| `fs_hz`, `sos` | Hz, coefficients | Optional digital sample rate and cascade of 1–64 biquads |
+| `max_v_rms`, `max_a_rms` | V, A | Optional individual limits on filtered voltage and coil current |
 | `xmax_mm` | mm | Optional one-way peak travel limit for this driver |
 
-A passive radiator takes the five mechanical and motor fields through `bl_Tm`, the two node IDs and optional `xmax_mm`. Omit electrical parameters. Filters are analog Butterworth second-order or Linkwitz–Riley fourth-order transfer functions. Imported T/S data often use loaded Mms. Use the [builder](builders.md) to remove a documented air-mass estimate.
+A passive radiator takes the five mechanical and motor fields through `bl_Tm`, the two node IDs and optional `xmax_mm`. Omit electrical parameters. The named filters are analog Butterworth second-order or Linkwitz–Riley fourth-order transfer functions. Imported T/S data often use loaded Mms. Use the [builder](builders.md) to remove a documented air-mass estimate.
+
+For a digital drive, supply both `fs_hz` and `sos` and omit the analog filter. Each section is `[b0,b1,b2,1,a1,a2]`. At frequency f, with q = exp(−j2πf/fs), its transfer is (b0 + b1 q + b2 q²)/(1 + a1 q + a2 q²). The signed voltage and delay apply once to the cascade. Validation rejects unstable or unnormalized denominators and samples at or above Nyquist. Check real hardware scaling, internal section saturation and numerical precision separately.
 
 ### Ducts and outlets
 
@@ -57,6 +61,23 @@ Each key in `outlets` names an existing node. Give it `area_cm2` and optional `x
 - `angles_deg` is a list of [azimuth, elevation] pairs. The default is [[0,0]]. Azimuth rotates from +z toward +x. Elevation goes toward +y. Use [180,0] for rear. `distance_m` defaults to 1. Pressure is extrapolated from the far field.
 - `threads` defaults to 1, maximum 32. It affects independent radiation frequencies and search batches. Start with one for short sweeps. Large meshes allocate dense complex matrices for each concurrent frequency.
 - The grid limits are 16,384 frequencies and 720 angles. Large outputs are capped at 500,000 frequency × (components + nodes + angles) entries. The cached acoustic basis is capped at eight million complex coefficients. Split large sweeps.
+
+## Imported acoustic loads
+
+`boundary` lets an external program condense an acoustic domain into a linear multiport. A small example for the minimum model above uses a resistive acoustic load and one microphone. Replace the three `hz` entries with `[80]` when adding this fragment.
+
+```json
+{
+  "boundary": {
+    "sources": ["cone"], "probes": ["axis"], "volume_l": 0,
+    "samples": [{"hz": 80, "z": [[15000,0]], "h": [[0,96]]}]
+  }
+}
+```
+
+Use one sample per explicit top-level `hz` in exactly the same order. For n sources and m named probes, `z` and `h` are row-major lists of n×n and m×n complex pairs in Pa per (m³/s). With U directed from the network into the imported domain, source pressures are ZU and probe pressures are HU. The augmented solver includes the full pressure feedback, including cross terms. No extra piston correction, distance scaling or propagation is applied. Every outlet appears once in `sources`. Rows of H and optional `angle_offsets_db` follow `probes`. Supply simple unique probe IDs. Omit `sweep`, `bem`, `angles_deg`, `distance_m` and outlet coordinates. Optional `volume_l` adds any air volume that is absent from the explicit network.
+
+The importer checks dimensions and indexing. Check passivity, sign, units, discretization error and the domain represented by the matrix at its source. Regenerate matrices if geometry, material, air, frequency or observation points change. Vary only components that are independent of this frozen domain. See [Lumi VII](../studies/lumi/README.md) for a six-terminal example.
 
 ## Optimization
 
@@ -87,7 +108,7 @@ This fragment fits the [reflex template](../examples/reflex.json). Bounds are in
 
 Changing a duct area does not change outlet area. For a flush mouth whose outlet and duct must track each other, vary them together in an outer Python loop. Changing driver mechanical data is useful for passive mass or sensitivity studies. Do not silently change a manufacturer's specifications to improve a result.
 
-Set `target_db` for a constant SPL target, default 85 dB. Alternatively, supply `curve` as increasing [Hz, dB] pairs. Levels interpolate in log frequency and clamp to the endpoints. Every frequency receives equal weight. `angle_offsets_db` adds one desired dB offset per scored direction in the order of `angles_deg`. It defaults to [0], scoring the first probe. For example, [0,-16,-6] with probes [[0,0],[180,0],[90,0]] requests the target at the front, 16 dB below it at the rear and 6 dB below it at the side. Extra probes still appear in the results.
+Set `target_db` for a constant SPL target, default 85 dB. Alternatively, supply `curve` as increasing [Hz, dB] pairs. Levels interpolate in log frequency and clamp to the endpoints. Each scored frequency receives equal weight. Optional `band_hz` selects samples inclusively between its two values for response scoring, extrema and RMSE. At least one sample must fall inside. All physical limits are still enforced across the full sweep. `angle_offsets_db` adds one desired dB offset per scored direction in the order of `angles_deg`. It defaults to [0], scoring the first probe. For example, [0,-16,-6] with probes [[0,0],[180,0],[90,0]] requests the target at the front, 16 dB below it at the rear and 6 dB below it at the side. Extra probes still appear in the results.
 
 The primary objective minimizes the largest positive fractional excess over any specified limit. Among equally feasible candidates, the search minimizes RMS dB error across scored directions and frequencies. The initial design counts toward `budget` (default 128). Global Halton samples and local coordinate and multivariate trials run in deterministic batches of 16. The seed offsets the sequence. A partial nonnegative squared error and running maximum excess bound the final score. Losing candidates can stop early. The search is heuristic, with no global optimality guarantee.
 
@@ -105,10 +126,22 @@ Every complex number is [real, imaginary] using RMS phasors and exp(+jωt). `sim
 |---|---|
 | `fields[i].pa`, `fields[i].spl_db` | Complex pressure and level relative to 20 µPa at probe i |
 | `drivers.ID.velocity_m_s`, `peak_mm` | Complex diaphragm speed and one-way peak displacement |
-| `drivers.ID.current_a`, `z_ohm`, `watts` | Active coil current, terminal voltage/current and real input. Impedance is null for negligible current and includes other active excitations |
+| `drivers.ID.voltage_v`, `current_a`, `z_ohm`, `watts` | Applied voltage, coil current, terminal voltage/current and real input. Impedance is null for negligible current and includes other active excitations |
 | `ducts.ID.in_m3_s`, `out_m3_s`, `peak_m_s` | Downstream-oriented endpoint flows and highest endpoint peak speed |
 | `nodes_pa`, `outlets_m3_s` | Node pressure and radiated volume flow by ID |
 
 `min_db` and `max_db` describe the first probe. `rmse_db` uses all scored probes. `pivoted_solves` counts calls to the augmented solver. BEM loads always use that path. `reference` forces it for analytical outlets. Both solvers share the component kernels.
 
 `optimize` returns `initial`, `best`, `values`, a complete replayable `design` and `search` statistics. The best summary comes from recompiling and checking that design with the augmented equations. This replay reuses the exterior basis. `scored_frequencies` counts search samples for successful or pruned trials, excluding rejected solves, drive preparation and final replay. A rejected trial encountered a numerical error. Investigate frequent rejections before relying on the result.
+
+## Diagnostics
+
+`build/acusim diagnose design.json` or `acusim.diagnose(model)` returns the summary plus `diagnostics`. It retains extrema while solving, without building the full sample output. Each probe reports min, max and peak-to-peak span in the evaluation band. Scored probes include worst absolute target error. The full sweep gives per-driver peak travel, RMS voltage and current maxima, duct speed peaks and total power maximum with frequencies. Ties use the first frequency. An applicable cap adds `limit`, `exceeded` and, for positive values, `margin_db`. The latter uses 20 log10(limit/value) for amplitude and 10 log10 for power. A negative margin indicates a violation. Check all limits and the sampled grid. These are linear steady-state figures and do not establish maximum clean playback level.
+
+## Measurement comparison
+
+```sh
+PYTHONPATH=python python -m acusim.compare trial.acusim.json trace.csv --probe axis_1m --trim-db -30
+```
+
+Use `hz,spl_db` as the CSV header, increasing positive frequencies and calibrated SPL. Match distance, axis, excitation reference, channel mapping and acoustic environment. The optional trim is the known difference in source level relative to the modeled excitation. In Python, call `from acusim.compare import compare` and `compare(design, [(hz, spl_db), ...], probe=0, trim_db=-30)`. Use a zero-based index or imported probe ID. Predicted dB is interpolated in log frequency, with no extrapolation. At least two samples must overlap. All in-range rows get equal weight. The signed error is measured minus predicted. Compare absolute RMSE, mean offset, RMSE after subtracting that offset, and the worst sample. Inspect the residual trace before changing EQ. Avoid fitting narrow room cancellations or comparing near-field levels directly with a one-metre prediction.

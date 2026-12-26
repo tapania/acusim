@@ -53,6 +53,49 @@ void surface(Project& p,const J& b) {
     p.warnings.push_back("Experimental exterior BEM. Mesh patches replace piston areas and positions for radiation. Check mesh convergence and irregular frequencies.");
 }
 
+// Reduce a sampled linear acoustic plant to its network terminals and
+// observation transfers. Rows and columns follow the supplied source order.
+void boundary(Project& p,const J& j) {
+    auto& b=j["boundary"];
+    if(b.is_null()) return;
+    for(auto key:{"bem","sweep","angles_deg","distance_m"})
+        require(j[key].is_null(),string("boundary replaces ")+key);
+    auto n=p.outlets.size();
+    std::vector<int> order;
+    for(auto& id:b["sources"].array_items()) order.push_back(index(p.outlets,id.string_value()));
+    require(order.size()==n && std::set<int>(order.begin(),order.end()).size()==n,
+            "boundary.sources must list every outlet exactly once");
+    for(auto& o:p.model.outlets) require(o.x==0 && o.y==0 && o.z==0,"boundary sets outlet positions");
+    for(auto& probe:b["probes"].array_items()) {
+        auto& label=probe.string_value();
+        require(label.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")==string::npos,
+                "boundary.probes must be simple IDs");
+        p.probes.push_back(label);
+    }
+    size_t m=p.probes.size(),count=b["samples"].array_items().size();
+    require(std::set<string>(p.probes.begin(),p.probes.end()).size()==m,"duplicate boundary probe");
+    require(n*(n+m)*count<=8000000,"split large boundary data");
+    require(j["hz"].array_items().size()==count,"need explicit hz matching boundary.samples");
+    p.external_litres=get(b,"volume_l");
+    auto as_complex=[](const J& v){return Complex(v[0].number_value(),v[1].number_value());};
+    for(size_t k=0;k<count;++k) {
+        auto& sample=b["samples"][k];
+        require(sample["hz"]==j["hz"][k],"boundary Hz mismatch at "+std::to_string(k));
+        require(sample["z"].array_items().size()==n*n && sample["h"].array_items().size()==n*m,
+                "wrong boundary matrix dimensions at "+std::to_string(k));
+        Radiation r;
+        r.load.resize(n*n); r.field.resize(n*m);
+        for(size_t col=0;col<n;++col) {
+            for(size_t row=0;row<n;++row)
+                r.load[order[row]*n+order[col]]=as_complex(sample["z"][row*n+col]);
+            for(size_t row=0;row<m;++row)
+                r.field[row*n+order[col]]=as_complex(sample["h"][row*n+col]);
+        }
+        p.external.push_back(std::move(r));
+    }
+    p.warnings.push_back("Imported loads and probes. Regenerate for any change to the represented acoustics.");
+}
+
 void frequencies(Project& p,const J& j) {
     auto& sw=j["sweep"];
     if(!j["hz"].is_null()) {
@@ -72,12 +115,20 @@ void frequencies(Project& p,const J& j) {
         require(std::abs(pair[1].number_value())<=90,"elevation must be in [-90,90]");
         p.angles.push_back({pair[0].number_value(),pair[1].number_value()});
     }
+    if(!p.probes.empty()) p.angles.resize(p.probes.size());
     if(p.angles.empty()) p.angles.push_back({0,0});
     require(p.hz.size()*(p.angles.size()+p.nodes.size()+p.drivers.size()+p.ducts.size()+p.outlets.size())<=500000,
             "sweep too large, split into smaller jobs");
     p.threads=int(get(j,"threads",1));
     p.distance=get(j,"distance_m",1);
     auto& goal=j["goal"];
+    p.band_end=p.hz.size();
+    if(!goal["band_hz"].is_null()) {
+        auto& b=goal["band_hz"];
+        p.band_begin=std::lower_bound(p.hz.begin(),p.hz.end(),b[0].number_value())-p.hz.begin();
+        p.band_end=std::upper_bound(p.hz.begin(),p.hz.end(),b[1].number_value())-p.hz.begin();
+        require(p.band_begin<p.band_end,"goal.band_hz must include at least one sample");
+    }
     p.budget=int(get(goal,"budget",128));
     p.seed=int(get(goal,"seed",0));
     p.excursion=get(goal,"max_peak_mm");
@@ -188,7 +239,7 @@ Project compile(const J& j) {
         x.area=get(d,"sd_cm2")*.0001; x.mass=get(d,"mmd_g")*.001;
         x.compliance=get(d,"cms_mm_N")*.001; x.damping=get(d,"rms_Ns_m"); x.bl=get(d,"bl_Tm");
         if(x.bl==0) {
-            for(auto k:{"re_ohm","le_mH","volts","delay_ms","filter","cutoff_hz"})
+            for(auto k:{"re_ohm","le_mH","volts","delay_ms","filter","cutoff_hz","sos","fs_hz","max_v_rms","max_a_rms"})
                 require(d[k].is_null(),id+": passive radiator cannot have "+k);
             x.re=1; x.le=0; x.drive.volts=0;
         } else {
@@ -201,8 +252,17 @@ Project compile(const J& j) {
             if(f=="lowpass4") x.drive.filter=Filter::lowpass4;
             if(f=="highpass4") x.drive.filter=Filter::highpass4;
             require((x.drive.filter==Filter::none)==(x.drive.cutoff==0),id+": specify cutoff_hz and filter together");
+            require(d["sos"].is_null()==d["fs_hz"].is_null(),id+": give both sos and fs_hz");
+            x.drive.fs=get(d,"fs_hz");
+            for(auto& section:d["sos"].array_items()) {
+                std::array<double,6> b;
+                for(size_t i=0;i<6;++i) b[i]=section[i].number_value();
+                x.drive.sos.push_back(b);
+            }
             active=true;
         }
+        p.vmax.push_back(get(d,"max_v_rms"));
+        p.imax.push_back(get(d,"max_a_rms"));
         p.xmax.push_back(get(d,"xmax_mm"));
         p.drivers.push_back(id); m.drivers.push_back(x);
     }
@@ -222,10 +282,13 @@ Project compile(const J& j) {
         p.outlets.push_back(id);
     }
     Network validation(m);
+    boundary(p,j);
     frequencies(p,j);
+    for(auto& d:m.drivers) if(!d.drive.sos.empty())
+        require(p.hz.back()<d.drive.fs/2,"sweep reaches or exceeds Nyquist");
     surface(p,j["bem"]);
     variables(p,j);
-    if(!p.mesh) {
+    if(!p.mesh && p.external.empty()) {
         for(auto angle:p.angles) if(std::abs(angle[0])>90 && std::abs(angle[1])<90) {
             p.warnings.push_back("Behind an infinite baffle pressure is zero. Use bem for a rear response.");
             break;
@@ -240,7 +303,7 @@ Project compile(const J& j) {
         for(auto& o:m.outlets) if(o.node==int(i)) endpoints+=2;
         if(endpoints==1) p.warnings.push_back("Junction "+p.nodes[i]+" blocks its only piston. Check volume or add an outlet.");
     }
-    if(!p.mesh && m.outlets.size()>1)
+    if(!p.mesh && p.external.empty() && m.outlets.size()>1)
         p.warnings.push_back("Piston outlets sum coherently but neglect mutual loading. Use bem for a coupled exterior.");
     for(size_t i=0;i<m.ducts.size();++i) {
         auto& d=m.ducts[i];

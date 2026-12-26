@@ -38,13 +38,22 @@ void validate_model(const Model& m) {
         if (!node(d.from) || !node(d.to) || d.from == d.to || !positive(d.area) ||
             !positive(d.end_area) || !positive(d.length) || !nonnegative(d.loss))
             throw std::invalid_argument("invalid duct or endpoints");
-    for (auto& d : m.drivers)
+    for (auto& d : m.drivers) {
         if (!node(d.front) || !node(d.back) || d.front == d.back || !positive(d.area) ||
             !positive(d.mass) || !positive(d.compliance) || !nonnegative(d.damping) ||
             !nonnegative(d.bl) || (d.bl != 0 && !positive(d.re)) || !nonnegative(d.le) ||
             !std::isfinite(d.drive.volts) || !std::isfinite(d.drive.delay) ||
             (d.drive.filter != Filter::none && !positive(d.drive.cutoff)))
             throw std::invalid_argument("invalid driver, filter or endpoints");
+        if(!d.drive.sos.empty() && (!positive(d.drive.fs) || d.drive.filter!=Filter::none || !d.bl))
+            throw std::invalid_argument("digital SOS requires an active driver, sample rate and no analog filter");
+        for(auto& b:d.drive.sos) {
+            // Second-order Jury stability test for z^2 + a1*z + a2.
+            if(!std::all_of(b.begin(),b.end(),[](double x){return std::isfinite(x);}) ||
+               b[3]!=1 || std::abs(b[5])>=1 || std::abs(b[4])>=1+b[5])
+                throw std::invalid_argument("unstable or unnormalized SOS section");
+        }
+    }
     for (auto& o : m.outlets)
         if (!node(o.node) || !positive(o.area) || !std::isfinite(o.x) ||
             !std::isfinite(o.y) || !std::isfinite(o.z))
@@ -226,6 +235,8 @@ struct Network::Impl {
         for (std::size_t i = 0; i < motors.size(); ++i) {
             auto& d = m.drivers[i];
             auto& t = motors[i];
+            if(!d.drive.sos.empty() && hz>=d.drive.fs/2)
+                throw std::invalid_argument("frequency must be below Nyquist");
             t.zm = d.damping + s*d.mass + 1./(s*d.compliance);
             t.ze = d.bl == 0 ? C(1.) : d.re + s*d.le;
             t.volts = d.bl == 0 ? C{} : physics::voltage(d.drive, hz);

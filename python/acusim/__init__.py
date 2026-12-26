@@ -35,6 +35,11 @@ def simulate(design, *, summary=False, reference=False):
     return _run("reference" if reference else "simulate", design, summary)
 
 
+def diagnose(design):
+    """Report worst response, travel, voltage, current and duct speeds with Hz."""
+    return _run("diagnose", design)
+
+
 def optimize(design):
     """Search goal.vary and return the design plus feasibility and replay metrics."""
     return _run("optimize", design)

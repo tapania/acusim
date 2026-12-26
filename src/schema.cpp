@@ -26,7 +26,8 @@ J one(List options) { return Obj{{"type","string"},{"enum",options}}; }
 J make_schema() {
     auto signed_num=num(-1e9);
     auto driver=object({
-        {"xmax_mm",num()},{"front",text()},{"back",text()},{"sd_cm2",num()},{"mmd_g",num()},
+        {"fs_hz",num()},{"sos",arr(arr(signed_num,6,6),1,64)},
+        {"max_v_rms",num()},{"max_a_rms",num()},{"xmax_mm",num()},{"front",text()},{"back",text()},{"sd_cm2",num()},{"mmd_g",num()},
         {"cms_mm_N",num()},{"rms_Ns_m",num(0)},{"re_ohm",num()},{"le_mH",num(0)},
         {"bl_Tm",num(0)},{"volts",num(-10000,10000)},{"delay_ms",num(0)},
         {"filter",one({"none","lowpass2","highpass2","lowpass4","highpass4"})},{"cutoff_hz",num()}
@@ -42,7 +43,14 @@ J make_schema() {
         {"triangles",arr(arr(integer(-1,6143),4,4),4,2048)},
         {"sources",arr(text(),1,64)}
     });
+    auto complex_pair=arr(num(-1e50,1e50),2,2);
+    auto boundary=object({
+        {"sources",arr(text(),1,64)},{"probes",arr(text(),1,720)},{"volume_l",num(0)},
+        {"samples",arr(object({{"hz",num()},{"z",arr(complex_pair,1,4096)},
+                    {"h",arr(complex_pair,1,46080)}},{"hz","z","h"}),1,16384)}
+    },{"sources","probes","samples"});
     auto goal=object({
+        {"band_hz",arr(num(),2,2)},
         {"angle_offsets_db",arr(num(-300,300),1,720)},{"max_litres",num()},
         {"target_db",num(-300,300)},{"curve",arr(arr(signed_num,2,2),2,4096)},
         {"max_peak_mm",num()},{"max_duct_m_s",num()},{"max_w",num()},
@@ -58,7 +66,7 @@ J make_schema() {
         {"sweep",object({{"start_hz",num()},{"stop_hz",num()},{"points",integer(2,16384)}},
                       {"start_hz","stop_hz","points"})},
         {"hz",arr(num(),1,16384)},{"angles_deg",arr(arr(num(-180,180),2,2),1,720)},
-        {"goal",goal},{"bem",surface},{"threads",integer(1,32)}
+        {"goal",goal},{"boundary",boundary},{"bem",surface},{"threads",integer(1,32)}
     },{"nodes","drivers","outlets"}).object_items();
     root["$schema"]="https://json-schema.org/draft/2020-12/schema";
     root["title"]="Acusim speaker design. Node values are net litres. Outlet keys name nodes. See docs/design.md for cross-field rules.";

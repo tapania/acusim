@@ -51,7 +51,7 @@ DriveBasis::DriveBasis(const Study& study) {
         net.retune(model);
         for(size_t k=0;k<p.hz.size();++k) {
             Sample& s=columns[k*active.size()+a];
-            if(p.mesh) net.solve_loaded(p.hz[k],s,study.basis[k].load);
+            if(!study.at(k).load.empty()) net.solve_loaded(p.hz[k],s,study.at(k).load);
             else net.solve(p.hz[k],s);
         }
         model.drivers[active[a]].drive.volts=0;

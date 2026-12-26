@@ -179,6 +179,11 @@ inline Complex far_field(const Outlet& outlet, double hz, Air air,
 inline Complex voltage(const Drive& drive, double hz) {
     Complex v{drive.volts, 0};
     if (drive.delay != 0) v *= detail::phase(-2*std::numbers::pi*hz*drive.delay);
+    if (!drive.sos.empty()) {
+        const auto z=detail::phase(-2*std::numbers::pi*hz/drive.fs);
+        for (auto& b:drive.sos)
+            v *= (b[0]+z*(b[1]+z*b[2])) / (1.+z*(b[4]+z*b[5]));
+    }
     if (drive.filter == Filter::none) return v;
     const double x = hz/drive.cutoff;
     const bool high = drive.filter == Filter::highpass2 || drive.filter == Filter::highpass4;

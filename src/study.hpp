@@ -7,19 +7,19 @@
 #include <cmath>
 
 namespace acusim {
-struct Radiation {
-    std::vector<Complex> load, field; // per-frequency impedance, Pa per m3/s
-};
 struct Study {
     const Project& p;
-    std::vector<Radiation> basis;
+    std::vector<Radiation> generated;
+    const Radiation& at(size_t k) const {
+        return p.external.empty()?generated[k]:p.external[k];
+    }
     std::vector<int> order;
     Obj metadata;
     explicit Study(const Project& p);
 };
 struct Score {
     double litres=0, squared=0, violation=0, peak_mm=0, speed=0, watts=0, low=1e9, high=-1e9;
-    int pivoted=0, count=0;
+    int pivoted=0, count=0, scored=0;
     bool better(const Score& other) const {
         return violation==other.violation ? squared<other.squared : violation<other.violation;
     }
@@ -31,6 +31,7 @@ struct DriveBasis {
     explicit DriveBasis(const Study&);
     void mix(size_t k,double hz,const Model&,Sample&) const;
 };
+struct Diagnostics;
 struct Trial {
     const DriveBasis* drives=nullptr;
     Model model;
@@ -38,7 +39,8 @@ struct Trial {
     Sample sample;
     explicit Trial(const Model& m):model(m),net(m){}
     void set(const Project& p,const std::vector<double>& x);
-    Score evaluate(const Study& study, const Score* cutoff=nullptr, List* rows=nullptr,bool reference=false);
+    Score evaluate(const Study& study, const Score* cutoff=nullptr, List* rows=nullptr,bool reference=false,
+                   Diagnostics* feedback=nullptr);
 };
 J optimize(const Study&,const J&,bool accelerate=true);
 template<class F> void parallel(int threads,int count,F f) {

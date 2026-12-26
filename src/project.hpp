@@ -18,14 +18,20 @@ struct Knob {
     double initial, low, high;
     std::function<void(Model&,double)> apply;
 };
+struct Radiation {
+    std::vector<Complex> load, field; // Pa per m^3/s
+};
 struct Project {
     Model model;
     std::vector<string> nodes, drivers, outlets, ducts;
-    std::vector<double> hz, target, offsets, xmax;
+    std::vector<double> hz, target, offsets, xmax, vmax, imax;
     std::vector<std::array<double,2>> angles;
     std::vector<Knob> knobs;
     std::optional<bem::Mesh> mesh;
-    std::vector<string> warnings;
+    std::vector<string> warnings,probes;
+    std::vector<Radiation> external;
+    double external_litres=0;
+    size_t band_begin=0,band_end=0;
     double distance=1, excursion=0, speed=0, power=0, litres=0;
     int budget=128, seed=0, threads=1;
 };

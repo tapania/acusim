@@ -1,5 +1,6 @@
 #pragma once
 #include <complex>
+#include <array>
 #include <vector>
 namespace acusim {
 using Complex = std::complex<double>;
@@ -16,6 +17,8 @@ enum class Filter { none, lowpass2, highpass2, lowpass4, highpass4 };
 struct Drive {
     double volts=2.83, delay=0, cutoff=0; // signed RMS, seconds, Hz
     Filter filter=Filter::none;
+    double fs=0;
+    std::vector<std::array<double,6>> sos{}; // b0,b1,b2,1,a1,a2
 };
 struct Driver {
     int front=0, back=1; // positive velocity injects into front

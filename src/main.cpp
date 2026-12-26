@@ -10,6 +10,7 @@ int main(int argc,char** argv) try {
         std::cout<<R"(acusim 0.1 | C++20 speaker simulation
   acusim list | schema | example NAME
   acusim validate FILE
+  acusim diagnose FILE
   acusim simulate FILE [--summary | --csv]
   acusim reference FILE [--summary | --csv]
   acusim optimize FILE [--best]
