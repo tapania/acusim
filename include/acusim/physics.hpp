@@ -16,7 +16,7 @@ using std::numbers::pi;
 inline Complex phase(double angle) { return {std::cos(angle), std::sin(angle)}; }
 
 // Coefficients generated from analytic functions, not external library code.
-// See docs/physics.md for the Chebyshev interpolation recipe and verification.
+// Generate with scripts/piston_coefficients.py. Verify with tests/physics.cpp.
 inline constexpr double low_r[] = {
     -1.0177153787650415e-10, 1.690827209073287e-09, -2.4621216485166925e-08,
     3.1367553202672344e-07, -3.449648482327412e-06, 3.2360553706356788e-05,
@@ -199,17 +199,21 @@ inline Complex point_field(const Outlet& o,double hz,Air air,const std::array<do
         constexpr double weights[]={.1894506104550685,.1826034150449236,.1691565193950025,
             .1495959888165767,.1246289712555339,.0951585116824928,.0622535239386479,.0271524594117541};
         if(!(k*width<2048)) throw std::invalid_argument("piston point exceeds quadrature range");
-        int count=2+int(k*width/4);
+        // Change variables to propagation distance. This removes r/R
+        // even at the piston rim as the microphone height tends to zero.
+        double start=std::hypot(lo,z);
+        double span=width*(2*lo+width)/(std::hypot(lo+width,z)+start);
+        int count=3+int(k*span/4);
         double h=pi/(4*count);
         Complex integral{};
         for(int i=0;i<count;++i) for(int n=0;n<8;++n) for(int sign:{-1,1}) {
             double theta=h*(2*i+1+sign*nodes[n]);
             double s=std::sin(theta), c=std::cos(theta);
-            double r=lo+width*s*s, length=std::hypot(r,z);
-            double angle=std::acos(std::clamp(((r-a)*(r+a)+d*d)/(2*r*d),-1.,1.));
-            integral+=detail::phase(-k*length)*(weights[n]*angle*r/length*s*c);
+            double delta=span*s*s, r=std::sqrt(lo*lo+delta*(2*start+delta));
+            double angle=std::acos(std::clamp((r*r+(d-a)*(d+a))/(2*r*d),-1.,1.));
+            integral+=detail::phase(-k*(start+delta))*(weights[n]*angle*s*c);
         }
-        result+=Complex{0,2*h*k*width/pi}*integral;
+        result+=Complex{0,2*h*k*span/pi}*integral;
     }
     return result*(air.rho*air.c/o.area);
 }

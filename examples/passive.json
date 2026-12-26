@@ -28,6 +28,7 @@
       "bl_Tm": 0
     }
   },
+  "piston_coupling": "mutual",
   "outlets": {
     "front": {
       "area_cm2": 80,

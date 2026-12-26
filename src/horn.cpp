@@ -1,4 +1,5 @@
 #include "acusim/horn.hpp"
+#include "quadrature.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -14,27 +15,7 @@ constexpr double pi=std::numbers::pi;
 constexpr int max_modes=28;
 void require(bool ok,const char* msg) { if(!ok) throw std::invalid_argument(msg); }
 
-// Gauss-Legendre on [0,1].
-struct Rule {
-    Real x,w;
-    explicit Rule(int n):x(n),w(n) {
-        for(int i=0;i<(n+1)/2;++i) {
-            double z=std::cos(pi*(i+.75)/(n+.5)),dp=0;
-            for(int step=0;step<16;++step) {
-                double a=1,b=z;
-                for(int l=2;l<=n;++l) {
-                    double p=((2*l-1)*z*b-(l-1)*a)/l;
-                    a=b; b=p;
-                }
-                dp=n*(z*b-a)/(z*z-1);
-                z-=b/dp;
-                if(std::abs(b/dp)<2e-16) break;
-            }
-            x[i]=(1-z)/2; x[n-1-i]=(1+z)/2;
-            w[i]=w[n-1-i]=1/((1-z*z)*dp*dp);
-        }
-    }
-};
+using quadrature::Rule;
 
 // B_n = sqrt(2n+1) P_n(2t-1), t=(r/a)^2. The inner product is a disk average.
 // H_n(x)=integral B_n J0(x sqrt(t)) dt=(-1)^n sqrt(2n+1) 2 J_(2n+1)(x)/x.
@@ -309,13 +290,59 @@ Response solve(const Profile& h,double hz,const Real& dirs,double distance,Air a
     }
     return out;
 }
+namespace {
+// Modal speed at squared fractional radius. The quadrature at the lip
+// can overshoot t=1 by a few ulps.
+C speed(const Vec& mouth,double t) {
+    double u=2*std::clamp(t,0.,1.)-1, prev=0,cur=1;
+    C velocity{};
+    for(int j=0;j<int(mouth.size());++j) {
+        velocity+=std::sqrt(2.*j+1)*cur*mouth[j];
+        double next=((2*j+1)*u*cur-j*prev)/(j+1);
+        prev=cur;
+        cur=next;
+    }
+    return velocity;
+}
+
+// Average v exp(-ikR)/R over the disk. In rings about the probe's
+// projection, r dr/R = dR eliminates the singularity even as z -> 0.
+// A partial ring spans -alpha..alpha around the inward radial direction.
+// The sine square mapping smooths both circle tangencies.
+C near_disk(const Vec& mouth,double k,double a,double d,double z) {
+    const int m=int(mouth.size());
+    const Rule radial(2*m+24+int(std::ceil(1.25*k*a))), angular(2*m+12);
+    C integral{};
+    auto rings=[&](double low,double high,bool full) {
+        if(high<=low) return;
+        double r0=std::hypot(z,low), dr=(high-low)*(high+low)/(std::hypot(z,high)+r0);
+        for(size_t i=0;i<radial.x.size();++i) {
+            double theta=pi*.5*radial.x[i], s=std::sin(theta);
+            double offset=dr*s*s, R=r0+offset;
+            double r=std::sqrt(low*low+offset*(2*r0+offset));
+            double alpha=full?pi:std::acos(std::clamp((r*r+(d-a)*(d+a))/(2*r*d),-1.,1.));
+            C arc{};
+            if(d==0) arc=speed(mouth,r*r/(a*a));
+            else for(size_t j=0;j<angular.x.size();++j) {
+                double b=(r-d)*(r-d)+2*r*d*(1-std::cos(alpha*angular.x[j]));
+                arc+=angular.w[j]*speed(mouth,b/(a*a));
+            }
+            integral+=arc*std::exp(C(0,-k*R))*(radial.w[i]*dr*std::sin(2*theta)*alpha);
+        }
+    };
+    if(d<a) rings(0,a-d,true);
+    rings(std::abs(a-d),a+d,false);
+    return integral/(a*a);
+}
+} // namespace
+
 Response solve_points(const Profile& h,double hz,const std::vector<std::array<double,3>>& points,
                       Air air) {
     auto out=solve(h,hz,{},1,air);
     double a=h.wall.back().radius, throat=h.wall.front().radius;
     const C ik(0,2*pi*hz/air.c);
     // Disk average in t=(r/a)^2 and azimuth. Smooth periodic integrand outside
-    // the exclusion sphere. Use reflection symmetry to halve azimuthal work.
+    // the near field. Use reflection symmetry to halve azimuthal work.
     double ka=ik.imag()*a;
     Rule q(h.modes+16+int(std::ceil(ka*.65)));
     int count=36+int(std::ceil(ka));
@@ -323,19 +350,16 @@ Response solve_points(const Profile& h,double hz,const std::vector<std::array<do
     for(int i=0;i<count;++i) cosines[i]=std::cos(pi*(i+.5)/count);
     Vec weights;
     for(size_t i=0;i<q.x.size();++i) {
-        double u=2*q.x[i]-1,prev=0,cur=1;
-        C velocity=0;
-        for(int j=0;j<h.modes;++j) {
-            velocity+=std::sqrt(2.*j+1)*cur*out.mouth[j];
-            double next=((2*j+1)*u*cur-j*prev)/(j+1);
-            prev=cur; cur=next;
-        }
-        weights.push_back(velocity*q.w[i]);
+        weights.push_back(speed(out.mouth,q.x[i])*q.w[i]);
     }
     const C scale=ik*air.rho*air.c*(a*a/(throat*throat))/(2*pi);
     for(auto [x,y,z]:points) {
         double radial=std::hypot(x,y),range=std::hypot(radial,z);
-        require(z>=0 && range>=1.5*a && std::isfinite(range),"invalid horn field point");
+        require((z>0 || (z==0 && radial>a)) && std::isfinite(range),"invalid horn field point");
+        if(range<1.5*a) {
+            out.field.push_back(scale*near_disk(out.mouth,ik.imag(),a,radial,z));
+            continue;
+        }
         C integral{};
         for(size_t i=0;i<q.x.size();++i) {
             double r=a*std::sqrt(q.x[i]);

@@ -1,4 +1,4 @@
-#include "panels.hpp"
+#include "reconstruction.hpp"
 
 namespace acusim::bem {
 using namespace detail;
@@ -62,24 +62,28 @@ Ordering order(const Mesh& mesh,int s) {
 // If panels can be paired, the matrix has blocks [A B; B A] and the
 // right hand sides [X; X P], where P permutes the sources. Solve on
 // even and odd subspaces. No odd system exists for invariant patches.
-std::vector<C> surface(const std::vector<Panel>& p,const Ordering& o,int s,double k,C force) {
+std::vector<C> surface(const std::vector<Panel>& p,const Ordering& o,
+                       const std::vector<Stencil>& st,int s,double k,C force) {
     const bool paired=!o.mirror.empty();
     const int n=static_cast<int>(p.size()), m=paired ? n/2 : n, width=m+s;
     std::vector<C> even(m*width), odd(o.odd ? m*width : 0);
+    std::vector<C> row(n);
     for (int i=0;i<m;++i) {
+        std::fill(row.begin(),row.end(),C{});
+        row[o.face[i]]=.5;
         C* top=even.data()+width*i;
         C* bottom=o.odd ? odd.data()+width*i : nullptr;
         for (int t=0;t<n;++t) {
-            const Panel& src=p[o.face[t]];
-            auto layers=kernels(p[o.face[i]].center,src,k,i==t);
-            C h=-layers.dual/(4*pi);
-            if (i==t) h+=.5;
-            if (t<m) top[t]=h;
-            else {
-                if (bottom) bottom[t-m]=top[t-m]-h;
-                top[t-m]+=h;
-            }
-            if (src.source>=0) top[m+src.source]+=layers.single*(force/(4*pi));
+            const Panel& src=p[t];
+            auto h=kernels(p[o.face[i]].center,src,k,st[t],o.face[i]==t);
+            row[t]-=h.dual/(4*pi);
+            st[t].scatter(h.u/(4*pi),h.v/(4*pi),[&](int f,C v){row[f]-=v;});
+            if (src.source>=0) top[m+src.source]+=h.single*(force/(4*pi));
+        }
+        for(int t=0;t<m;++t) {
+            C a=row[o.face[t]], b=paired?row[o.face[t+m]]:C{};
+            top[t]=a+b;
+            if(bottom) bottom[t]=a-b;
         }
         if (bottom) {
             for (int a=0;a<s;++a) bottom[m+a]=.5*(top[m+a]-top[m+o.mirror[a]]);
@@ -179,7 +183,11 @@ Basis calculate(const Mesh& mesh,double hz,const std::vector<Vec3>& directions,d
     int n=static_cast<int>(p.size()), s=out.sources;
     const double k=2*pi*hz/c;
     const C force=j*(2*pi*hz*rho);
-    auto solution=surface(p,order(mesh,s),s,k,force);
+    auto st=stencils(mesh,p);
+    auto solution=surface(p,order(mesh,s),st,s,k,force);
+    std::vector<Gradient> grad(n*s);
+    for(int i=0;i<n;++i) for(int a=0;a<s;++a)
+        grad[i*s+a]=st[i].gradient([&](int f){return solution[f*s+a];});
 
     out.loading.resize(s*s);
     for (int i=0;i<n;++i) {
@@ -192,23 +200,15 @@ Basis calculate(const Mesh& mesh,double hz,const std::vector<Vec3>& directions,d
     const C phase=std::exp(-j*(k*distance_m))/(4*pi*distance_m);
     for (size_t d=0;d<directions.size();++d) {
         C* y=out.pressure.data()+s*d;
-        if(points) {
-            for(int i=0;i<n;++i) {
-                const auto l=kernels(directions[d],p[i],k,false);
-                if(p[i].source>=0) y[p[i].source]+=l.single*(force/(4*pi));
-                for(int t=0;t<s;++t) y[t]+=l.dual*solution[i*s+t]/(4*pi);
-            }
-            continue;
-        }
-        Vec3 u=directions[d]*(1./length(directions[d]));
+        Vec3 x=directions[d];
+        if(!points) x=x*(1./length(x));
         for (int i=0;i<n;++i) {
-            C g{};
-            for (int t=0;t<6;++t) g+=std::exp(j*(k*dot(p[i].quad[t],u)))*(t<3 ? w0 : w1);
-            g*=p[i].area*phase;
-            if (p[i].source>=0) y[p[i].source]+=force*g;
-            C dipole=g*j*(k*dot(p[i].normal,u));
-            for (int t=0;t<s;++t) y[t]+=dipole*solution[i*s+t];
+            auto h=points?kernels(x,p[i],k,st[i],false):far_layers(x,p[i],k,st[i]);
+            if (p[i].source>=0) y[p[i].source]+=force*h.single;
+            for (int t=0;t<s;++t)
+                y[t]+=pressure_term(h,solution[i*s+t],grad[i*s+t]);
         }
+        for(int t=0;t<s;++t) y[t]*=points?1./(4*pi):phase;
     }
     for (const auto* values : {&out.pressure,&out.loading})
         for (C z : *values) if (!std::isfinite(z.real()) || !std::isfinite(z.imag()))

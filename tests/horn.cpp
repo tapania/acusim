@@ -44,7 +44,8 @@ void probes() {
     Air air;
     horn::Profile h{{{0,.025},{.175,.1}},1,100};
     auto g=horn::inspect(h);
-    std::vector<std::array<double,3>> pts{{0,0,.15+1e-8},{.15,0,.001},{0,.08,.23},{.12,.09,.75}};
+    std::vector<std::array<double,3>> pts{{0,0,.15+1e-8},{.15,0,.001},{0,.08,.23},{.12,.09,.75},
+        {0,0,.00001},{.039,.02,.0001},{.10,0,.0001},{.105,0,.001}};
     for(double ka:{.1,10.,40.,79.}) {
         double f=ka*air.c/(.2*pi);
         auto y=horn::solve_points(h,f,pts);
@@ -91,6 +92,6 @@ int main() {
     invalid([]{horn::radiation(81.,1);});
     invalid([]{horn::radiation(.2,29);});
     invalid([]{horn::solve({{{0,.03},{.2,.12}}},200.,{2.});});
-    invalid([]{horn::solve_points({{{0,.03},{.2,.12}}},200.,{{0,0,.05}});});
+    invalid([]{horn::solve_points({{{0,.03},{.2,.12}}},200.,{{0,0,-.05}});});
     std::cout<<"horn: analytical load, Webster, Rayleigh, power and input checks passed\n";
 }

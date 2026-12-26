@@ -1,10 +1,9 @@
 import json
 import math
-from pathlib import Path
-import re
 import unittest
 
 import acusim
+from scripts.builders import folded, opposed
 from acusim.design import add_cabinet, add_line, cabinet_mesh, piston_mass_g, ts_driver
 
 
@@ -63,10 +62,9 @@ class Builders(unittest.TestCase):
             cabinet_mesh((100, 150, 200), (20, 20, 20), spec)
 
     def test_builder_examples(self):
-        docs = Path(__file__).resolve().parents[1] / "docs" / "builders.md"
-        examples = re.findall(r"```python\n(.*?)\n```", docs.read_text(encoding="utf-8"), re.DOTALL)
-        self.assertEqual(len(examples), 2)
-        for example in examples:
-            scope = {"print": lambda result: self.assertIsInstance(result, dict)}
-            exec(example, scope)
-            acusim.validate(json.loads(json.dumps(scope["project"], allow_nan=False)))
+        for project in [folded(), opposed()]:
+            acusim.validate(json.loads(json.dumps(project, allow_nan=False)))
+            self.assertTrue(acusim.simulate(project, summary=True)["summary"]["frequencies"])
+        result = acusim.optimize(folded())
+        self.assertIn("nodes.throat", result["values"])
+        self.assertEqual(acusim.simulate(result["design"], summary=True, reference=True)["summary"], result["best"])

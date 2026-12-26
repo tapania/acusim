@@ -3,8 +3,6 @@
 from copy import deepcopy
 import json
 import math
-from pathlib import Path
-import re
 import subprocess
 import sys
 import unittest
@@ -15,8 +13,7 @@ from acusim.box import design_box
 
 class BoxDesign(unittest.TestCase):
     def setUp(self):
-        doc = Path("docs/box.md").read_text(encoding="utf-8")
-        self.spec = json.loads(re.search(r"```json\n(.*?)\n```", doc, re.S).group(1))
+        self.spec = acusim.job("box")
 
     def test_sealed_half_power_and_inverse(self):
         del self.spec["vented"]

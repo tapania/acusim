@@ -17,8 +17,9 @@ struct Study {
         return p.external.empty()?generated[k]:p.external[k];
     }
     std::vector<int> order;
-    Obj metadata;
     explicit Study(const Project& p);
+private:
+    void prepare_radiation();
 };
 std::vector<std::vector<Complex>> crossover_flows(const Study&,const J&);
 struct Score {

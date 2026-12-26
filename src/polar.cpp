@@ -1,4 +1,6 @@
 #include "study.hpp"
+#include "acusim/physics.hpp"
+#include "quadrature.hpp"
 #include <numbers>
 #include <stdexcept>
 
@@ -30,21 +32,11 @@ struct Sphere {
 
     void append(Project& p, int n) {
         start = p.angles.size();
+        quadrature::Rule rule(n);
         for (int i = 0; i < n/2; ++i) {
-            double z = std::cos(pi * (i + .75) / (n + .5)), derivative = 0;
-            for (int it = 0; it < 24; ++it) {
-                double a = 1, b = z;
-                for (int k = 2; k <= n; ++k) {
-                    double y = ((2*k-1)*z*b - (k-1)*a)/k;
-                    a = b;
-                    b = y;
-                }
-                derivative = n*(a - z*b)/(1 - z*z);
-                if (std::abs(b/derivative) < 1e-15) break;
-                z -= b/derivative;
-            }
-            double r = std::sqrt(1 - z*z);
-            double weight = 1 / ((1 - z*z)*derivative*derivative*(2*n));
+            double z=1-2*rule.x[i];
+            double r=std::sqrt(1-z*z);
+            double weight=rule.w[i]/(2*n);
             for (int j = 0; j < 2*n; ++j) {
                 double bearing = (j + .5)*pi/n;
                 double x = r*std::cos(bearing);
@@ -232,7 +224,7 @@ J polar(const J& job) {
         require(!circuit.object_items().contains("vary"), "polar needs fixed crossover options from search.job");
     }
     auto p = compile(wrapped ? job["design"] : job);
-    bool imported = !p.external.empty(), baffled = !p.mesh && !imported && (!p.spatial || p.spatial->baffled);
+    bool imported = !p.external.empty(), baffled = p.baffled();
     double distance = p.distance;
     if (imported) {
         require(!opt.object_items().count("sphere_order"), "sphere_order requires a generated field");
@@ -249,8 +241,6 @@ J polar(const J& job) {
     }
     Grid grid(p, int(step), int(order), opt);
     Study study(p);
-    if (p.mesh && study.metadata.at("elements_per_shortest_wavelength").number_value()<6)
-        p.warnings.push_back("Fewer than six elements per shortest wavelength. Refine the mesh.");
 
     std::vector<std::vector<Complex>> passive;
     if (with_crossover) {
@@ -283,9 +273,18 @@ J polar(const J& job) {
         }
         null_axis |= energy[grid.h[grid.half]] <= silence;
         auto row=grid.analyze(p.hz[k], energy, drop, baffled, scale, max_delta);
-        if(p.spatial) {
-            double input_watts=basis.load[0].real()*std::norm(flow[0]);
-            row["throat_power_w"]=input_watts;
+        // Independent flux check. Uncoupled multiple pistons omit mutual
+        // work while the far field includes interference, so skip them.
+        if(!imported && (!basis.load.empty() || flow.size()==1)) {
+            double input_watts=0;
+            if(basis.load.empty()) {
+                auto z=physics::radiation(p.model.outlets[0].area,p.hz[k],p.model.air);
+                input_watts=z.real()*std::norm(flow[0]);
+            } else {
+                for(size_t i=0;i<flow.size();++i) for(size_t j=0;j<flow.size();++j)
+                    input_watts+=std::real(std::conj(flow[i])*basis.load[i*flow.size()+j]*flow[j]);
+            }
+            row[p.horn_area?"throat_power_w":"boundary_power_w"]=input_watts;
             if(input_watts>0) {
                 double mismatch=row["sound_power_w"].number_value()/input_watts-1;
                 row["power_error_fraction"]=mismatch;
@@ -294,7 +293,7 @@ J polar(const J& job) {
         }
         rows.emplace_back(std::move(row));
     }
-    if(power_warning) p.warnings.push_back("Throat and radiated power differ by over 5% or input power is negative. Refine the mesh and angular quadrature.");
+    if(power_warning) p.warnings.push_back("Boundary and radiated power differ by over 5% or input power is negative. Refine the mesh and angular quadrature.");
     if (max_delta > .25)
         p.warnings.push_back(imported ? "Coarser angular cuts shift power by over 0.25 dB. Use finer cuts."
                                       : "Coarser quadrature shifts power by over 0.25 dB. Increase sphere_order.");
@@ -302,7 +301,7 @@ J polar(const J& job) {
         p.warnings.push_back("Silent axis at some frequencies. Normalized cuts and beamwidths there are undefined.");
     Obj out{{"angles_deg",grid.angles}, {"step_deg",step}, {"beam_drop_db",drop},
             {"distance_m",distance ? J(distance) : J()},
-            {"radiation",imported ? "imported" : p.spatial ? "horn3d" : p.waveguide ? "axisymmetric_horn" : (baffled ? "baffled_pistons" : "bem")},
+            {"radiation",p.radiation_name()},
             {"drive",with_crossover ? "crossover" : "individual"},
             {"power_method",imported ? "two_plane" : "gauss_legendre"},
             {"max_power_delta_db",max_delta}, {"warnings",p.warnings}, {"samples",std::move(rows)}};
@@ -310,8 +309,7 @@ J polar(const J& job) {
         out["sphere_order"] = order;
         out["sphere_points"] = int(grid.fine.weights.size());
     }
-    if (p.mesh) out["mesh"] = study.metadata;
-    if(p.horn_area) out["horn"]=study.metadata;
+    p.add_geometry(out);
     return out;
 }
 }

@@ -205,8 +205,6 @@ J tolerance(const J& input) {
     size_t runs=1+2*n+count;
     require(runs*nf<=4000000,"split tolerance runs or reduce frequencies");
     Study study(p);
-    if(p.mesh && study.metadata.at("elements_per_shortest_wavelength").number_value()<6)
-        p.warnings.push_back("Fewer than six elements per shortest wavelength. Refine the mesh.");
     std::vector<double> center;
     for(auto& k:knobs) center.push_back(k.initial);
     using Point=std::vector<double>;

@@ -29,7 +29,7 @@ std::vector<Complex> radiation(double ka, int modes);
 Response solve(const Profile&, double hz, const std::vector<double>& direction_cosines,
                double distance=1, Air air={});
 // Rayleigh integral. Coordinates in metres relative to mouth centre.
-// Points must be in the forward half-space, at least 1.5 mouth radii away.
+// Points in front of the mouth (z > 0), or on the baffle outside it.
 Response solve_points(const Profile&, double hz, const std::vector<std::array<double,3>>&,
                       Air air={});
 }

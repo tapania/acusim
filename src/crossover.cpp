@@ -499,13 +499,8 @@ J crossover(const J& input) {
     summary["violations"]=violations;
     p.warnings.push_back("Passive crossover replaces driver gains, delays and filters. Check actual component ratings.");
     Obj output{{"samples",std::move(rows)},{"summary",std::move(summary)},
-               {"source_v_rms",c.voltage},{"source_ohm",c.rs},{"radiation",!p.external.empty()?"imported":p.spatial?"horn3d":p.waveguide?"axisymmetric_horn":p.mesh?"bem":"baffled_pistons"}};
-    if(p.horn_area) output["horn"]=study.metadata;
-    if(p.mesh) {
-        output["mesh"]=study.metadata;
-        if(study.metadata.at("elements_per_shortest_wavelength").number_value()<6)
-            p.warnings.push_back("Fewer than six elements per shortest wavelength. Refine the mesh.");
-    }
+               {"source_v_rms",c.voltage},{"source_ohm",c.rs},{"radiation",p.radiation_name()}};
+    p.add_geometry(output);
     if(!p.probes.empty()) output["probes"]=p.probes;
     else {
         output["angles_deg"]=p.angles;

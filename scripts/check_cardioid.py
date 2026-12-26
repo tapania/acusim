@@ -1,4 +1,4 @@
-"""Reproduce the two-mesh gradient speaker experiment and README figure."""
+"""Reproduce the two-mesh gradient speaker experiment and polar figure."""
 from copy import deepcopy
 import json
 import math

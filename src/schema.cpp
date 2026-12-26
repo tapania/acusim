@@ -65,7 +65,7 @@ J make_schema() {
         {"modes",integer(1,28)},{"elements",integer(1,512)}
     },{"wall_mm"});
     auto root=object({
-        {"horn",waveguide},
+        {"horn",waveguide},{"piston_coupling",one({"independent","mutual"})},
         {"horn3d",object({
             {"sections_mm",arr(arr(signed_num,3,6),2,257)},{"cells",integer(2,48)},
             {"shell_mm",num(0,100000)},{"mount",one({"free","baffle"})},

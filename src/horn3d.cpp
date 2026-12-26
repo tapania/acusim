@@ -1,5 +1,5 @@
 #include "acusim/horn3d.hpp"
-#include "panels.hpp"
+#include "reconstruction.hpp"
 
 namespace acusim::horn3d {
 namespace {
@@ -209,6 +209,7 @@ Response run(const Geometry& g,double hz,const Points& dirs,double distance,Air 
     int n=d.info.unknowns, stride=n+1;
     Vec a(size_t(n)*stride);
     auto& p=d.p;
+    auto st=stencils(g.mesh,p,enclosed);
     // Scale pressure by rho*c. Use a single shared pair (p, v) per
     // aperture panel. The exterior and interior use opposite flux signs.
     for(int i=0;i<d.m;++i) {
@@ -221,10 +222,14 @@ Response run(const Geometry& g,double hz,const Points& dirs,double distance,Air 
             int tag=p[l].source;
             bool same=!d.coupled || tag==1 || outside==(tag==2);
             if(!same && !match) continue;
-            auto h=kernels(p[d.rep[i]].center,p[l],k,d.rep[i]==l,tag==2);
+            auto h=kernels(p[d.rep[i]].center,p[l],k,st[l],d.rep[i]==l,tag==2);
             int t=d.index[l];
             if(same) row[t]+=(outside?-1.:1.)*h.dual/(4*pi);
             if(match && d.coupled && tag>0) match[t]-=h.dual/(4*pi);
+            st[l].scatter(h.u/(4*pi),h.v/(4*pi),[&](int f,C c) {
+                if(same) row[d.index[f]]+=outside?-c:c;
+                if(match && d.coupled && tag>0) match[d.index[f]]-=c;
+            });
             if(tag==0) row[n]+=ik*h.single/(4*pi);
             if(tag==1) {
                 C s=ik*h.single/(4*pi);
@@ -257,6 +262,8 @@ Response run(const Geometry& g,double hz,const Points& dirs,double distance,Air 
             "nonfinite horn3d result");
     if(out.impedance.real()<0)
         throw std::runtime_error("non-passive horn3d response, refine the mesh or check the geometry");
+    std::vector<Gradient> grad;
+    for(auto& basis:st) grad.push_back(basis.gradient([&](int f){return out.pressure[f];}));
     C far=std::exp(-ik*distance)/distance;
     for(size_t probe=0;probe<dirs.size();++probe) {
         auto x=dirs[probe];
@@ -272,15 +279,13 @@ Response run(const Geometry& g,double hz,const Points& dirs,double distance,Air 
             auto& t=p[l];
             if(front && t.source!=1) continue;
             if(d.coupled && (interior?t.source==2:t.source<=0)) continue;
-            if(finite) {
-                auto h=kernels(x,t,k,false,t.source==2);
-                if(front) sum+=2.*ik*v[l]*h.single;
-                else if(interior) sum+=ik*(t.source==1?-v[l]:v[l])*h.single-h.dual*out.pressure[l];
-                else sum+=ik*v[l]*h.single+h.dual*out.pressure[l];
-            } else {
-                C f{};
-                for(int r=0;r<6;++r) f+=(r<3?w0:w1)*std::exp(ik*dot(t.quad[r],x));
-                sum+=ik*t.area*f*(front?2.*v[l]:v[l]+dot(t.normal,x)*out.pressure[l]);
+            auto h=finite?kernels(x,t,k,st[l],false,t.source==2):far_layers(x,t,k,st[l]);
+            C source=ik*v[l]*h.single;
+            if(front) sum+=2.*source;
+            else {
+                C dipole=pressure_term(h,out.pressure[l],grad[l]);
+                if(interior) sum+=(t.source==1?-source:source)-dipole;
+                else sum+=source+dipole;
             }
         }
         C value=sum*(factor/(4*pi))*(finite?C(1.):far);

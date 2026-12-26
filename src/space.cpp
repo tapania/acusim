@@ -126,7 +126,7 @@ J room(const J& input) {
         require(!input.object_items().contains("omni_probe"),"omni_probe only applies to imported loads");
         p.points.clear(); p.probes.clear(); p.angles.clear();
         p.distance=1;
-        if(!p.mesh && (!p.spatial || p.spatial->baffled)) p.warnings.push_back("An infinite baffle has zero rear radiation. Use a cabinet mesh for rear-wall effects.");
+        if(p.baffled()) p.warnings.push_back("An infinite baffle has zero rear radiation. Use a cabinet mesh for rear-wall effects.");
     }
     std::vector<Ray> paths;
     List direct;
@@ -173,8 +173,6 @@ J room(const J& input) {
     }
     require(seats.size()*p.hz.size()<=500000,"split listeners or sweep");
     Study study(p);
-    if(p.mesh && study.metadata.at("elements_per_shortest_wavelength").number_value()<6)
-        p.warnings.push_back("Fewer than six elements per shortest wavelength. Refine the mesh.");
     std::vector<Buffer> passive;
     if(input.object_items().contains("crossover")) passive=crossover_flows(study,input["crossover"]);
     Network net(p.model);

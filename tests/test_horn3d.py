@@ -125,6 +125,29 @@ class Horn3D(unittest.TestCase):
         with self.assertRaises(ValueError):
             ac.horn_mesh(ac.example("horn"))
 
+    def test_exponential_against_radial_fem(self):
+        spec = spec_from_file_location("post", "studies/horn3d/round_check.py")
+        study = module_from_spec(spec)
+        spec.loader.exec_module(study)
+        # Compare on the same axial grid to isolate 3D discretization.
+        d = study.project("exponential", 8, 18)
+        d["hz"] = [ka * 343 / (math.tau * 0.271) for ka in (1, 1.5, 2, 3, 4, 5, 7, 9, 10)]
+        d["threads"] = 2
+        samples = ac.simulate(d)["samples"]
+        profile = d.pop("horn3d")
+        d["horn"] = {
+            "wall_mm": [[z, w / 2] for z, w, _ in profile["sections_mm"]],
+            "modes": 18,
+            "elements": 128,
+        }
+        control = ac.simulate(d)["samples"]
+        squared = 0
+        for a, b in zip(samples, control, strict=True):
+            za = complex(*a["horn"]["z_normalized"])
+            zb = complex(*b["horn"]["z_normalized"])
+            squared += abs(za - zb) ** 2
+        self.assertLess(math.sqrt(squared / len(samples)), 0.05)
+
     def test_measured_loading(self):
         spec = spec_from_file_location("post", "studies/horn3d/round_check.py")
         study = module_from_spec(spec)

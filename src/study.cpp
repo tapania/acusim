@@ -84,86 +84,7 @@ Study::Study(const Project& design):p(design) {
         int mid=(a+b)/2; order.push_back(mid);
         q.emplace_back(a,mid); q.emplace_back(mid,b);
     }
-    if(!p.external.empty()) return;
-    generated.resize(p.hz.size());
-    auto& m=p.model;
-    const auto n=m.outlets.size();
-    std::vector<bem::Vec3> dirs;
-    for(auto [az,el]:p.angles) {
-        az*=pi/180; el*=pi/180;
-        dirs.push_back({std::sin(az)*std::cos(el),std::sin(el),std::cos(az)*std::cos(el)});
-    }
-    if(n*p.angles.size()*p.hz.size()+(p.mesh?n*n*p.hz.size():0)>8000000)
-        throw std::invalid_argument("radiation cache too large, split this sweep");
-    std::vector<double> cosines;
-    int workers=p.threads;
-    if(p.waveguide) {
-        auto& h=*p.waveguide;
-        for(auto d:dirs) cosines.push_back(d[2]);
-        auto g=horn::inspect(h);
-        metadata={{"modes",h.modes},{"elements",g.elements},{"volume_l",g.volume*1000},
-                  {"throat_area_cm2",g.throat_area*1e4},{"mouth_area_cm2",g.mouth_area*1e4},
-                  {"elements_per_shortest_wavelength",m.air.c/(g.max_step*p.hz.back())}};
-        // Bound simultaneous band factorizations to about 384 MiB.
-        size_t bytes=sizeof(Complex)*size_t(2*g.elements+1)*h.modes*(9*h.modes-2);
-        workers=std::min(workers,std::max(1,int((384u<<20)/bytes)));
-    }
-    if(p.spatial) {
-        auto g=horn3d::inspect(*p.spatial);
-        metadata={{"mount",p.spatial->baffled?"baffle":"free"},{"faces",g.faces},
-                  {"unknowns",g.unknowns},{"reflections",g.reflections},{"volume_l",g.volume*1000},
-                  {"throat_area_cm2",g.throat_area*1e4},{"max_edge_m",g.max_edge},
-                  {"elements_per_shortest_wavelength",m.air.c/(g.max_edge*p.hz.back())}};
-        if(g.mouth_area) metadata["mouth_area_cm2"]=g.mouth_area*1e4;
-        size_t bytes=sizeof(Complex)*g.unknowns*(g.unknowns+1)+size_t(g.faces)*512;
-        workers=std::min(workers,std::max(1,int((384u<<20)/bytes)));
-    }
-    parallel(workers,int(generated.size()),[&](int,int k){
-        auto& r=generated[k];
-        double f=p.hz[k];
-        if(p.waveguide) {
-            auto b=p.points.empty()?horn::solve(*p.waveguide,f,cosines,p.distance,m.air)
-                                   :horn::solve_points(*p.waveguide,f,p.points,m.air);
-            r.mouth=std::move(b.mouth);
-            r.load={b.impedance};
-            r.field=std::move(b.field);
-            r.power_error=b.power_error;
-        } else if(p.spatial) {
-            auto b=p.points.empty()?horn3d::solve(*p.spatial,f,dirs,p.distance,m.air)
-                                   :horn3d::solve_points(*p.spatial,f,p.points,m.air);
-            r.load={b.impedance};
-            r.field=std::move(b.field);
-            r.power_error=b.velocity.empty()?-1.:b.aperture_power_error;
-            if(p.trace) {
-                r.mouth=std::move(b.velocity);
-                r.surface=std::move(b.pressure);
-            }
-        } else if(p.mesh) {
-            auto b=p.points.empty()?bem::solve(*p.mesh,f,dirs,p.distance,m.air.rho,m.air.c)
-                                     :bem::solve_points(*p.mesh,f,p.points,m.air.rho,m.air.c);
-            if(size_t(b.sources)!=n) throw std::runtime_error("BEM outlet count mismatch");
-            // Unit patch speed -> unit volume velocity, independently per column.
-            for(auto* a:{&b.loading,&b.pressure})
-                for(size_t i=0;i<a->size();++i) (*a)[i]/=b.area[i%n];
-            r.load=std::move(b.loading);
-            r.field=std::move(b.pressure);
-            if(k==0) {
-                Obj patch;
-                for(size_t i=0;i<n;++i) patch[p.outlets[i]]=b.area[i]*10000;
-                metadata={{"patch_cm2",patch},{"faces",int(p.mesh->faces.size())},
-                          {"max_edge_m",b.max_edge},{"elements_per_shortest_wavelength",m.air.c/(p.hz.back()*b.max_edge)}};
-            }
-        } else {
-            r.field.reserve(n*p.angles.size());
-            if(p.points.empty()) {
-                for(auto [az,el]:p.angles) for(auto& o:m.outlets)
-                    r.field.push_back(physics::far_field(o,f,m.air,az,el,p.distance));
-            } else {
-                for(auto& point:p.points) for(auto& o:m.outlets)
-                    r.field.push_back(physics::point_field(o,f,m.air,point));
-            }
-        }
-    });
+    prepare_radiation();
 }
 Obj Score::summary() const {
     return {{"air_litres",litres},{"feasible",violation==0},{"worst_fraction_over_limit",violation},
@@ -335,7 +256,7 @@ Score Trial::evaluate(const Study& study,const Score* cutoff,List* rows,bool ref
 J run(const string& action,const J& input,bool summary) {
     auto p=compile(input);
     Obj answer{{"warnings",p.warnings},{"angles_deg",p.angles},{"distance_m",p.distance},
-               {"radiation",p.spatial?"horn3d":p.waveguide?"axisymmetric_horn":p.mesh?"bem":"baffled_pistons"}};
+               {"radiation",p.radiation_name()}};
     if(!p.points.empty()) {
         answer.erase("angles_deg"); answer.erase("distance_m");
         answer["points_mm"]=input["points_mm"];
@@ -343,7 +264,6 @@ J run(const string& action,const J& input,bool summary) {
     }
     if(!p.external.empty()) {
         answer.erase("angles_deg"); answer.erase("distance_m");
-        answer["radiation"]="imported";
         answer["probes"]=p.probes;
     }
     if(action=="horn-mesh") {
@@ -354,9 +274,10 @@ J run(const string& action,const J& input,bool summary) {
         for(auto f:g.mesh.faces) triangles.emplace_back(List{f.vertices[0],f.vertices[1],f.vertices[2],f.source});
         Obj mesh{{"vertices_mm",std::move(vertices)},{"triangles",std::move(triangles)},
                  {"mount",g.baffled?"baffle":"free"},{"trace",int(p.trace)},{"symmetry",int(g.symmetry)}};
-        if(!g.baffled && !horn3d::inspect(g).mouth_area) mesh["volume_l"]=p.external_litres;
+        if(!g.baffled && !p.geometry.contains("mouth_area_cm2")) mesh["volume_l"]=p.external_litres;
         return mesh;
     }
+    p.add_geometry(answer);
     if(action=="validate") {
         answer["valid"]=true;
         answer["frequency_count"]=int(p.hz.size());
@@ -364,7 +285,6 @@ J run(const string& action,const J& input,bool summary) {
     }
     if(action=="optimize" && p.knobs.empty()) throw std::invalid_argument("optimize requires goal.vary");
     Study study(p);
-    if(p.horn_area) answer["horn"]=study.metadata;
     if(p.spatial) {
         double largest=0;
         for(auto& row:study.generated) {
@@ -373,13 +293,6 @@ J run(const string& action,const J& input,bool summary) {
         }
         if(largest>.05) {
             p.warnings.push_back("Input and aperture power differ by over 5%. Check horn3d resolution.");
-            answer["warnings"]=p.warnings;
-        }
-    }
-    if(p.mesh) {
-        answer["mesh"]=study.metadata;
-        if(study.metadata.at("elements_per_shortest_wavelength").number_value()<6) {
-            p.warnings.push_back("Fewer than six elements per shortest wavelength. Refine the mesh.");
             answer["warnings"]=p.warnings;
         }
     }

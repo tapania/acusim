@@ -35,7 +35,7 @@ struct Panel {
     std::array<Vec3,6> quad;
 };
 
-// Degree-four, six-point symmetric rule. Constant basis and centroid testing.
+// Degree-four symmetric triangle rule for the smooth part of the operators.
 constexpr double w0 = .223381589678011, w1 = .109951743655322;
 inline std::vector<Panel> panels(const Mesh& mesh, Basis& out, size_t limit=2048) {
     const auto& v=mesh.vertices;
@@ -87,45 +87,6 @@ inline std::vector<Panel> panels(const Mesh& mesh, Basis& out, size_t limit=2048
         if (root(i)==i) require(positive(volume[i]),"BEM component must enclose positive volume with outward normals");
     for (double a : out.area) require(positive(a),"BEM patch indices must start at zero and have no gaps");
     return result;
-}
-
-// Integrate static kernels analytically for near triangles. The double layer
-// is a signed solid angle. Planar divergence reduces the single layer to
-// edge integrals minus height times solid angle, finite even on the diagonal.
-struct Layers { C single{}, dual{}; };
-inline Layers kernels(Vec3 x, const Panel& p, double k, bool self, bool rigid=false) {
-    Layers m;
-    const Vec3 delta=x-p.center;
-    const double height=self ? 0. : dot(delta,p.normal);
-    const bool near=dot(delta,delta)<4*p.edge*p.edge;
-    const bool need_v=p.source>=0 && !rigid;
-    if (near) {
-        const Vec3 a=p.vertex[0]-x, b=p.vertex[1]-x, c=p.vertex[2]-x;
-        const double ra=length(a), rb=length(b), rc=length(c);
-        const double angle=std::abs(height)<1e-14*p.edge ? 0. :
-            2*std::atan2(2*p.area*height,ra*rb*rc+dot(a,b)*rc+dot(b,c)*ra+dot(c,a)*rb);
-        m.dual=angle;
-        if (need_v) {
-            auto edge=[&](Vec3 u,Vec3 v,double sum) {
-                double d=length(v-u);
-                double offset=dot(u,cross(v-u,p.normal))/d;
-                return sum>d ? offset*std::log1p(2*d/(sum-d)) : 0.;
-            };
-            m.single=edge(a,b,ra+rb)+edge(b,c,rb+rc)+edge(c,a,rc+ra)-height*angle;
-        }
-    }
-    if (height==0 && !need_v) return m;
-    const double sub=near ? 1. : 0.;
-    for (int t=0;t<6;++t) {
-        double r=length(x-p.quad[t]);
-        if (!(r>0)) throw std::runtime_error("BEM coincident quadrature and test points");
-        double kr=k*r;
-        double co=std::cos(kr), si=std::sin(kr);
-        double scale=p.area*(t<3 ? w0 : w1)/r;
-        if (need_v) m.single+=C(co-sub,-si)*scale;
-        if (!self) m.dual+=C((co-sub)+kr*si,kr*co-si)*(height*scale/(r*r));
-    }
-    return m;
 }
 
 // Fused elimination on [H | b0 ... bN]. Retain no separate G or inverse.

@@ -3,8 +3,8 @@ PYTHON ?= python3
 CPPFLAGS += -Iinclude -Ivendor/json11 -Ibuild
 CXXFLAGS ?= -O3
 FLAGS = $(CPPFLAGS) $(CXXFLAGS) -std=c++20 -Wall -Wextra -Wpedantic -pthread -fPIC
-CORE = build/bem.o build/network.o build/horn.o build/horn3d.o
-APP = $(CORE) build/study.o build/project.o build/schema.o build/optimize.o build/polar.o build/crossover.o build/analysis.o build/space.o build/api.o build/json11.o
+CORE = build/pistons.o build/bem.o build/network.o build/horn.o build/horn3d.o
+APP = $(CORE) build/radiation.o build/study.o build/project.o build/schema.o build/optimize.o build/polar.o build/crossover.o build/analysis.o build/space.o build/api.o build/json11.o
 KERNELS = physics network bem horn horn3d
 PYEXT = python/acusim/_native$(shell $(PYTHON) -c 'import sysconfig;print(sysconfig.get_config_var("EXT_SUFFIX"))')
 PYINC = $(shell $(PYTHON) -c 'import sysconfig;print(sysconfig.get_path("include"))')

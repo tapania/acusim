@@ -1,6 +1,7 @@
 """Reconstruct Keele's HR6040 and HR9040 sketches. See README for approximations."""
 
 import csv
+import itertools
 import math
 import time
 from pathlib import Path
@@ -14,7 +15,7 @@ with (ROOT / "keele.csv").open() as f:
 
 
 def stations(model, count):
-    angle, width, length, join = MODELS[model]
+    angle, _, length, join = MODELS[model]
     theta = math.radians(angle / 2)
     beta = math.tau * 360 / 343000
 
@@ -27,20 +28,49 @@ def stations(model, count):
     def span(z):
         return 2 * theta * (z + pole)
 
+    # Estimate the clear height between the inner lips. The dimension
+    # line spans both flanges, approximately 15 mm per end.
+    clear_height = 432 - 2 * 15
+
     def height(z):
         if z <= join:
             return size(z) / span(z)
         v = height(join) + 2 * (z - join) * math.tan(math.radians(20))
         flare = max(0, (z - 0.8 * length) / (0.2 * length))
-        return v + flare * (432 - height(join) - 2 * (length - join) * math.tan(math.radians(20)))
+        return v + flare * (
+            clear_height - height(join) - 2 * (length - join) * math.tan(math.radians(20))
+        )
+
+    # Interior edges read from Fig. 19. Coordinates relative to the flange
+    # centre, in drawing units. The flange stands proud of the clear opening.
+    # Each pair is (axial distance, half span). Normalize by the
+    # length of the printed centre line in the same units.
+    if angle == 60:
+        axial = 330
+        xy = [(187, 112), (203, 125), (218, 143), (229, 164), (238, 188), (245, 224)]
+    else:
+        axial = 305
+        xy = [(106, 108), (119, 123), (130, 145), (141, 172), (150, 209), (158, 255)]
+    contour = []
+    for x, y in xy:
+        depth = x * length / axial + pole
+        side = y * length / axial
+        contour.append((math.hypot(depth, side) - pole, math.atan2(side, depth)))
+    contour = [(d * length / contour[-1][0], ang) for d, ang in contour]
+    contour[0] = (contour[0][0], theta)
+
+    def half_angle(z):
+        if z <= contour[0][0]:
+            return theta
+        for (z0, a), (z1, b) in itertools.pairwise(contour):
+            if z <= z1:
+                return a + (b - a) * (z - z0) / (z1 - z0)
+        return contour[-1][1]
 
     rows = [[0, 33.02, 33.02, 2]]
     for i in range(count):
         z = 12.7 + (length - 12.7) * (i / (count - 1)) ** 1.25
-        u = max(0.0, (z - 0.58 * length) / (0.42 * length))
-        w = 2 * (pole + z) * math.sin(theta) + u**2 * (
-            width - 2 * (length + pole) * math.sin(theta)
-        )
+        w = 2 * (pole + z) * math.sin(half_angle(z))
         rows.append([z, w, height(z), 0])
     return rows
 

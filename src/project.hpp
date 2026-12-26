@@ -35,7 +35,15 @@ struct Project {
     std::optional<horn::Profile> waveguide;
     std::optional<horn3d::Geometry> spatial;
     double horn_area=0;
-    bool trace=false;
+    bool trace=false, mutual=false;
+    Obj geometry;
+    size_t workspace_bytes=0;
+    void describe(const bem::Basis&);
+    void describe(const horn::Geometry&);
+    void describe(const horn3d::Info&);
+    void add_geometry(Obj& result) const;
+    const char* radiation_name() const;
+    bool baffled() const { return !mesh && external.empty() && (!spatial || spatial->baffled); }
     std::vector<string> warnings,probes;
     std::vector<bem::Vec3> points;
     std::vector<Radiation> external;

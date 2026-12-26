@@ -1,5 +1,6 @@
 #include "project.hpp"
 #include "acusim/network.hpp"
+#include "acusim/pistons.hpp"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -46,6 +47,7 @@ void surface(Project& p,const J& b) {
         require(seen.size()==order.size(),"bem missing source faces");
     }
     auto info=bem::inspect(*p.mesh);
+    p.describe(info);
     for(size_t i=0;i<info.area.size();++i)
         if(std::abs(info.area[i]/p.model.outlets[i].area-1)>0.01)
             p.warnings.push_back("Patch "+p.outlets[i]+" differs from its outlet area by >1%. Check volume-flow transformation.");
@@ -320,8 +322,7 @@ Project compile(const J& j,bool variations) {
         h.elements=int(get(spec,"elements",std::min(512.,std::max(32.,std::ceil(1.6*k*h.wall.back().z)))));
         auto g=horn::inspect(h);
         require(std::abs(o.area/g.throat_area-1)<.001,"horn outlet area must match the throat disk within 0.1%");
-        p.horn_area=g.throat_area;
-        p.external_litres=g.volume*1000;
+        p.describe(g);
         p.warnings.push_back("Lossless axisymmetric horn, uniform piston throat and infinite baffle. Check wall, radial and axial refinement.");
         if(k*g.max_step>.8) p.warnings.push_back("Coarse horn mesh. Increase elements to at least eight per wavelength.");
         double widest=0;
@@ -371,28 +372,31 @@ Project compile(const J& j,bool variations) {
         auto info=horn3d::inspect(g);
         require(!p.trace || p.hz.size()*info.faces<=500000,"split horn3d surface trace into shorter sweeps");
         require(std::abs(o.area/info.throat_area-1)<.05,"match outlet to the horn3d throat within 5% or refine the mesh");
-        p.horn_area=info.throat_area;
-        p.external_litres=info.volume*1000;
+        p.describe(info);
         if(std::abs(o.area/info.throat_area-1)>.01)
             p.warnings.push_back("Throat triangulation differs from the outlet area by over 1%. Check refinement.");
-        if(info.max_edge*p.hz.back()*6>m.air.c)
-            p.warnings.push_back("Fewer than six elements per shortest wavelength in horn3d. Refine both axial stations and perimeter.");
-        p.warnings.push_back("Rigid 3D horn, constant triangle BEM. Check polar power balance and mesh convergence.");
+        p.warnings.push_back("Rigid 3D horn with reconstructed surface pressure. Check polar power balance and mesh convergence.");
         if(!g.baffled) p.warnings.push_back("Free-space BEM may have irregular frequencies. Check isolated peaks on another mesh.");
     }
     surface(p,j["bem"]);
+    if(!j["piston_coupling"].is_null()) {
+        require(!p.mesh && !p.waveguide && !p.spatial && p.external.empty(),
+                "piston_coupling applies only to baffled pistons");
+        p.mutual=j["piston_coupling"].string_value()=="mutual";
+        if(p.mutual) pistons::validate(m.outlets,p.hz.back(),m.air);
+    }
     if(!p.points.empty()) {
         if(p.mesh) bem::validate_exterior(*p.mesh,p.points);
         else if(p.spatial) horn3d::validate_points(*p.spatial,p.points);
         else if(p.waveguide) {
             for(auto& pt:p.points)
-                require(pt[2]>=0 && std::hypot(pt[0],pt[1],pt[2])>=1.5*p.waveguide->wall.back().radius,
-                        "horn points must be in front of the mouth at least 1.5 mouth radii from its centre");
+                require(pt[2]>0 || (pt[2]==0 && std::hypot(pt[0],pt[1])>p.waveguide->wall.back().radius),
+                        "horn points need z > 0, or z = 0 outside the mouth");
         } else for(auto& pt:p.points) for(auto& o:m.outlets)
             require(pt[2]>o.z,"piston points_mm must be in front of every baffle plane");
     }
     variables(p,j,variations);
-    if(!p.mesh && (!p.spatial || p.spatial->baffled) && p.external.empty()) {
+    if(p.baffled()) {
         for(auto angle:p.angles) if(std::abs(angle[0])>90 && std::abs(angle[1])<90) {
             p.warnings.push_back("Behind an infinite baffle pressure is zero. Use bem for a rear response.");
             break;

@@ -1,4 +1,5 @@
 #include "acusim/physics.hpp"
+#include "acusim/pistons.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
@@ -114,6 +115,37 @@ void duct_test() {
     check(std::abs(std::abs(lossy.A+lossy.B/z)-std::exp(d.loss*d.length))<1e-14, "positive attenuation");
 }
 
+void piston_pair() {
+    // Independent four-dimensional integration over two disks about
+    // their own centres. Richardson extrapolate the radial midpoint rule.
+    constexpr double a=.055,b=.024,d=.096;
+    std::vector<Outlet> outlets{{0,pi*a*a},{1,pi*b*b,d}};
+    Air air;
+    for(double f:{30.,800.,3700.}) {
+        auto z=pistons::loading(outlets,f,air);
+        check(z[0]==radiation(outlets[0].area,f,air) && z[1]==z[2],"reciprocal piston load");
+        auto integral=[&](int n) {
+            Complex sum{};
+            constexpr int nt=48;
+            double k=2*pi*f/air.c;
+            for(int i=0;i<n;++i) for(int j=0;j<n;++j)
+                for(int u=0;u<nt;++u) for(int v=0;v<nt;++v) {
+                    double ra=(i+.5)/n, rb=(j+.5)/n;
+                    double x=2*pi*u/nt, y=2*pi*v/nt;
+                    double r=std::hypot(d+b*rb*cos(y)-a*ra*cos(x),b*rb*sin(y)-a*ra*sin(x));
+                    sum+=ra*rb*std::exp(Complex(0,-k*r))/r;
+                }
+            return sum*Complex(0,4*air.rho*f/(nt*nt*n*n));
+        };
+        auto ref=(16.*(4.*integral(32)-integral(16))-(4.*integral(16)-integral(8)))/45.;
+        check(std::abs(z[1]/ref-1.)<2e-6,"mutual pressure and phase");
+    }
+    // A microphone over the rim at 0.1 mm. Reference evaluated at 35 digits
+    // using the exact half-angle acos(sqrt(R^2-z^2)/(2a)) and wavenumber 1.
+    Complex near=point_field({0,pi*.01},343/(2*pi),air,{.1,0,.0001});
+    check(std::abs(near-Complex(65.56240117091564,832.4865470810424))<1e-6,"piston rim");
+}
+
 void field_and_filters() {
     constexpr Air a;
     Outlet o;
@@ -162,5 +194,6 @@ void field_and_filters() {
 int main() {
     piston_test();
     duct_test();
+    piston_pair();
     field_and_filters();
 }
