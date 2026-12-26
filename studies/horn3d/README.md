@@ -43,10 +43,16 @@ The standard mesh has 3,960 triangles and 1,040 independent unknowns. The finer 
 
 [Post and Hixson measurements](../horn/README.md) provide known baffled circular geometries and measured near-field reconstructions of the far-field patterns. The new 3D boundary solver uses 16 cells per side and 36 axial segments, with no axisymmetric equations. Across 108 normalized off-axis levels at mouth ka = 2, 4 and 10, RMS differences were 0.72 dB against the physical data and 0.12 dB against the separate axisymmetric finite-element solution. The largest differences were 2.19 and 0.40 dB respectively. The ka = 24 curves are outside this mesh study. The pressure comparisons exclude 0° because it is the normalization point. They do not validate absolute SPL.
 
+### Inlet load and on-axis response
+
+The same 3D meshes were tested against the digitized complex throat impedance in Figs. 4.26–4.29. The comparison uses 35 values of mouth ka from 1 to 9.5 per profile. With impedance normalized by ρc divided by throat area, the RMS magnitude of the complex difference is 0.0495 for the exponential and 0.0790 for the tractrix horn, or 0.0659 across all 70 samples. The maximum difference is 0.159. These are dimensionless absolute errors.
+
+We also tested the on-axis coefficient from Eq. 4.24 against Figs. 4.32–4.33, using 20 log10 |kr p_axis / p_throat| at r = 1 m. The 3D prediction averages **3.02 dB higher** than the digitized curves (3.06 dB RMS). Referencing each curve to its value at ka = 4 gives a shape error of 0.51 dB RMS across 68 remaining samples. The level discrepancy is unresolved and also occurs in the axisymmetric study. No correction is applied. These data do not establish an absolute sound pressure calibration.
+
 ## Outputs and regression checks
 
 - `HR6040.json` and `HR9040.json` are editable approximate geometries with centre-frequency grids. Use `measure.py` for the microphone arc and band integration.
 - `beamwidth.csv` compares measurement, standard mesh, refined mesh and shell variations. `cuts.csv` contains the fine simulated angular response. Only the annotated widths are physical inputs.
-- `round.csv` compares directivity with the physical and numerical circular controls. `results.json` records aggregate errors and actual mesh resolutions.
+- `round.csv` compares directivity with the physical and numerical circular controls. `loading.csv` includes complex loads, axial coefficients and errors. `results.json` records aggregate errors and actual mesh resolutions.
 - `make -j4 test` checks the analytical rectangular-aperture limit, round FEM comparison, coupled vs single-domain exterior solutions, mouth continuity, rear radiation, power and symmetry, displaced throats, surface response, input rejection, workflow integration and selected measured bands.
 - `make -j4 bench` times a 608-panel free horn at 1.8 kHz, comparing 181 complex field values and impedance against the full matrix with symmetry disabled.

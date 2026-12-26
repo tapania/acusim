@@ -54,7 +54,7 @@ def project(model, n, axial, thickness=7):
     d["notes"] = "Acoustic fixture. Synthetic motor divides out in the normalized pressure cuts."
     area = math.pi * 1.651**2
     d["outlets"]["throat"]["area_cm2"] = d["drivers"]["mid"]["sd_cm2"] = area
-    d["horn3d"] = dict(sections_mm=rows, cells=n, shell_mm=thickness)
+    d["horn3d"] = {"sections_mm": rows, "cells": n, "shell_mm": thickness}
     surf = ac.horn_mesh(d)
     d["horn3d"] = surf
     length = rows[-1][0]

@@ -91,7 +91,7 @@ class Horn3D(unittest.TestCase):
             d["goal"] = {"max_duct_m_s": 0.001}
             self.assertTrue(ac.diagnose(d)["diagnostics"]["throat_peak_m_s"]["exceeded"])
             self.assertFalse(ac.simulate(d)["summary"]["feasible"])
-            c = ac.crossover(dict(design=d, connections={"mid": ["in", "0"]}))
+            c = ac.crossover({"design": d, "connections": {"mid": ["in", "0"]}})
             self.assertFalse(c["summary"]["feasible"])
             self.assertAlmostEqual(c["samples"][-1]["horn"]["radiated_w"], high["throat_power_w"])
 
@@ -106,13 +106,13 @@ class Horn3D(unittest.TestCase):
         with self.assertRaises(ValueError):
             ac.validate(dict(d, horn=ac.example("horn")["horn"]))
         for spec in [
-            dict(cells=3),
-            dict(shell_mm=-1),
-            dict(sections_mm=[[0, 50, 50], [0, 55, 55]]),
-            dict(sections_mm=[[0, 50, 50], [2, 50, 50, 1, 2]]),
-            dict(sections_mm=[[0, 75, 50], [80, 55, 55]]),
-            dict(vertices_mm=[[0, 0, 0]] * 4),
-            dict(sections_mm=[[0, 50, 50], [5, 65, 55, 0.8]]),
+            {"cells": 3},
+            {"shell_mm": -1},
+            {"sections_mm": [[0, 50, 50], [0, 55, 55]]},
+            {"sections_mm": [[0, 50, 50], [2, 50, 50, 1, 2]]},
+            {"sections_mm": [[0, 75, 50], [80, 55, 55]]},
+            {"vertices_mm": [[0, 0, 0]] * 4},
+            {"sections_mm": [[0, 50, 50], [5, 65, 55, 0.8]]},
         ]:
             with self.assertRaises(ValueError):
                 ac.validate(dict(d, horn3d={**d["horn3d"], **spec}))
@@ -124,6 +124,17 @@ class Horn3D(unittest.TestCase):
                 ac.validate(dict(d, horn3d=bad))
         with self.assertRaises(ValueError):
             ac.horn_mesh(ac.example("horn"))
+
+    def test_measured_loading(self):
+        spec = spec_from_file_location("post", "studies/horn3d/round_check.py")
+        study = module_from_spec(spec)
+        spec.loader.exec_module(study)
+        # A small grid keeps the check quick. validate.py uses a finer grid.
+        for profile, limit in (("exponential", 0.21), ("tractrix", 0.32)):
+            data = study.loading(profile, 6, 14)
+            self.assertEqual(len(data), 35)
+            self.assertLess(math.sqrt(sum(r["impedance_error"] ** 2 for r in data) / 35), limit)
+            self.assertLess(max(abs(r["shape_error_db"]) for r in data), 2.6)
 
     def test_measured_horns(self):
         spec = spec_from_file_location("keele", "studies/horn3d/measure.py")

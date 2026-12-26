@@ -11,12 +11,12 @@ import round_check
 
 
 def metrics(values):
-    return dict(
-        n=len(values),
-        rms=math.sqrt(sum(x * x for x in values) / len(values)),
-        mae=sum(map(abs, values)) / len(values),
-        maximum=max(map(abs, values)),
-    )
+    return {
+        "n": len(values),
+        "rms": math.sqrt(sum(x * x for x in values) / len(values)),
+        "mae": sum(map(abs, values)) / len(values),
+        "maximum": max(map(abs, values)),
+    }
 
 
 def write_csv(path, rows):
@@ -24,6 +24,18 @@ def write_csv(path, rows):
         writer = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
+
+
+def check_loading(out, stats):
+    rows = []
+    for kind in ("exponential", "tractrix"):
+        data = round_check.loading(kind, 16, 36)
+        stats[kind + " impedance"] = metrics([r["impedance_error"] for r in data])
+        rows.extend(data)
+    write_csv(out / "loading.csv", rows)
+    stats["round impedance"] = metrics([r["impedance_error"] for r in rows])
+    stats["round axial"] = metrics([r["simulated_axis_db"] - r["measured_axis_db"] for r in rows])
+    stats["round shape"] = metrics([r["shape_error_db"] for r in rows if r["ka"] != 4])
 
 
 def run(out):
@@ -51,7 +63,7 @@ def run(out):
                         raise ValueError(f"no -6 dB crossing for {model} at {r['hz']} Hz")
                     if label == "standard":
                         records.append(
-                            dict(model=model, hz=r["hz"], plane=a, measured=r[a + "_ref"])
+                            {"model": model, "hz": r["hz"], "plane": a, "measured": r[a + "_ref"]}
                         )
                     item = next(
                         x
@@ -62,7 +74,13 @@ def run(out):
                     if label == "fine":
                         for deg, db in enumerate(r[a + "_db"]):
                             pressure.append(
-                                dict(model=model, hz=r["hz"], plane=a, angle=deg, relative_db=db)
+                                {
+                                    "model": model,
+                                    "hz": r["hz"],
+                                    "plane": a,
+                                    "angle": deg,
+                                    "relative_db": db,
+                                }
                             )
     write_csv(out / "beamwidth.csv", records)
     write_csv(out / "cuts.csv", pressure)
@@ -84,8 +102,9 @@ def run(out):
     write_csv(out / "round.csv", circular)
     for k in ("measured", "axisymmetric"):
         stats["round " + k] = metrics([r["simulated"] - r[k] for r in circular])
+    check_loading(out, stats)
     (out / "results.json").write_text(
-        json.dumps(dict(metrics=stats, meshes=metadata), indent=2) + "\n"
+        json.dumps({"metrics": stats, "meshes": metadata}, indent=2) + "\n"
     )
     for name, obj in stats.items():
         print(name, *(f"{k}={v:.3f}" for k, v in obj.items()))
