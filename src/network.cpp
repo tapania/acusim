@@ -44,6 +44,9 @@ void validate_model(const Model& m) {
             !nonnegative(d.bl) || (d.bl != 0 && !positive(d.re)) || !nonnegative(d.le) ||
             !nonnegative(d.l2) || !nonnegative(d.r2) ||
             ((d.l2==0)!=(d.r2==0)) || (d.bl==0 && d.l2!=0) ||
+            !nonnegative(d.ke) || (d.ke!=0 && d.l2==0) ||
+            !nonnegative(d.creep_beta) || !nonnegative(d.creep_hz) ||
+            ((d.creep_beta==0)!=(d.creep_hz==0)) ||
             !std::isfinite(d.drive.volts) || !std::isfinite(d.drive.delay) ||
             (d.drive.filter != Filter::none && !positive(d.drive.cutoff)))
             throw std::invalid_argument("invalid driver, filter or endpoints");
@@ -239,9 +242,14 @@ struct Network::Impl {
             auto& t = motors[i];
             if(!d.drive.sos.empty() && hz>=d.drive.fs/2)
                 throw std::invalid_argument("frequency must be below Nyquist");
-            t.zm = d.damping + s*d.mass + 1./(s*d.compliance);
+            C spring = s*d.compliance;
+            if (d.creep_beta>0)
+                spring *= 1. + d.creep_beta*std::log(C(1.,-d.creep_hz/hz));
+            t.zm = d.damping + s*d.mass + 1./spring;
             t.ze = d.bl == 0 ? C(1.) : d.re + s*d.le;
-            if (d.l2>0) t.ze += d.r2*(s*d.l2)/(d.r2+s*d.l2);
+            if (d.ke>0)
+                t.ze += 1./(1./d.r2 + 1./(s*d.l2) + 1./(d.ke*std::sqrt(s)));
+            else if (d.l2>0) t.ze += d.r2*(s*d.l2)/(d.r2+s*d.l2);
             t.volts = d.bl == 0 ? C{} : physics::voltage(d.drive, hz);
         }
         for (std::size_t i = 0; i < ducts.size(); ++i)

@@ -72,6 +72,35 @@ void sealed_check() {
         match(a,b);
     }
 }
+void dispersive_driver() {
+    auto m = sealed();
+    auto& d = m.drivers[0];
+    d.creep_beta = .11;
+    d.creep_hz = 66.;
+    d.ke = .04;
+    d.l2 = .001;
+    d.r2 = 8.;
+    Network net(m);
+    for (double f : {1., 10., 44., 66., 1000., 12000., 20000.}) {
+        // Independent real magnitude/phase decomposition and explicit series loads.
+        const double w = 2*std::numbers::pi*f, ratio = d.creep_hz/f;
+        const Complex s{0,w};
+        const Complex visco{1+.5*d.creep_beta*std::log1p(ratio*ratio),
+                            -d.creep_beta*std::atan(ratio)};
+        const Complex semi = d.ke*std::sqrt(w/2)*Complex(1.,1.);
+        const Complex branch = (s*d.l2*d.r2)/(s*d.l2+d.r2);
+        const Complex coil = d.re+s*d.le+(branch*semi)/(branch+semi);
+        const double box_k = d.area*d.area*m.air.rho*m.air.c*m.air.c/m.nodes[1].volume;
+        const Complex mech = d.damping+s*d.mass+(box_k+1./(d.compliance*visco))/s;
+        const Complex input = coil + d.bl*d.bl/mech;
+        Sample a;
+        net.solve_loaded(f,a,{0.});
+        near(a.current[0],d.drive.volts/input,"dispersive current");
+        near(a.velocity[0],a.current[0]*d.bl/mech,"dispersive motion");
+        require(input.real()>=d.re && mech.real()>=d.damping,"loss sign");
+        pair_solves(net,f);
+    }
+}
 void resonances() {
     auto m = sealed();
     m.nodes.push_back({});
@@ -186,6 +215,14 @@ void invalid() {
     expect([&]{ net.solve_loaded(1,s,{}); });
     expect([&]{ net.solve_loaded(1,s,{NAN}); });
     auto m = sealed();
+    auto bad_driver = m;
+    bad_driver.drivers[0].ke = .1;
+    expect([&]{ Network bad(bad_driver); });
+    bad_driver = m;
+    bad_driver.drivers[0].creep_hz = 1.;
+    expect([&]{ Network bad(bad_driver); });
+    bad_driver.drivers[0].creep_beta = -1.;
+    expect([&]{ Network bad(bad_driver); });
     m.nodes[1].volume = .019;
     m.drivers[0].mass *= 2.;
     m.outlets[0].area *= .75;
@@ -211,6 +248,7 @@ void invalid() {
 }
 int main() {
     sealed_check();
+    dispersive_driver();
     resonances();
     mutual();
     power();

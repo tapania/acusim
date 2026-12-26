@@ -51,6 +51,10 @@ if choice["summary"]["feasible"]:
     print(polar["samples"][0]["listening_window_db"])
 ```
 
+## Checks against public speaker data
+
+[Reproduce the external benchmarks](studies/replication/README.md) using two physical measurement sources, digitized LTspice and WinISD plots, and a published reflex tuning. The native driver accepts optional frequency-dependent suspension compliance and coil losses. On the SEAS L16RNX, holding out an entire added-mass sweep gave 1.56% and 1.85% relative complex impedance RMS error in the two tests from 10 Hz to 1 kHz. Fitting the same band and extrapolating above 1 kHz performed poorly.
+
 ## Lumi VII
 
 [Reproduce a two-way active floorstander](studies/lumi/README.md) with a vented bass chamber, a resistive slotted head, coupled acoustic loads and two 48 kHz biquad cascades. The included 24-frequency refinement check runs offline. The full study uses the original design archive.
@@ -127,6 +131,6 @@ Use `ac.examples()`, `ac.schema()` and `ac.validate(design)` for discovery. All 
 2. Add [exterior BEM](docs/bem.md) when diffraction, rear radiation or mutual loading matters. Acusim solves one source basis per frequency and feeds the complex pressure loads back into the acoustic network.
 3. Recheck on a denser frequency grid and finer mesh. Inspect motion, port speed and power outside the target band. Confirm with measurements before committing to tooling.
 
-The model uses linear pistons, uniform chambers and 1D duct propagation. Interior acoustic FEM, structural cone or cabinet modes, turbulent flow, thermal compression and detailed assembly checks remain outside its scope. Exterior BEM is experimental and can show spurious interior resonances. The project is suitable for screening and hypothesis testing. It has no measurement validation or head-to-head AKABAK benchmark.
+The model uses linear pistons, uniform chambers and 1D duct propagation. Interior acoustic FEM, structural cone or cabinet modes, turbulent flow, thermal compression and detailed assembly checks remain outside its scope. Exterior BEM is experimental and can show spurious interior resonances. The project is suitable for screening and hypothesis testing. External checks so far cover selected small-signal drivers and enclosures. There is no head-to-head AKABAK benchmark.
 
 [Design format](docs/design.md) · [Physics](docs/physics.md) · [Network solver](docs/network.md) · [Exterior solver](docs/bem.md) · [Benchmarks](docs/results.md) · [Agent instructions](AGENTS.md)

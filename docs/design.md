@@ -37,6 +37,8 @@ Each named driver injects volume flow at `front` and withdraws it at `back` for 
 | `re_ohm` | Ω | Coil resistance, required when active |
 | `le_mH` | mH | Series inductance, default 0 |
 | `l2_mH`, `r2_ohm` | mH, Ω | Optional [LR-2 shunted inductance](analysis.md#electrical-load-and-attainable-spl), both positive |
+| `ke_ohm_sqrt_s` | Ω √s | Optional semi-inductance in parallel with L2 and R2, requires both |
+| `creep_beta`, `creep_hz` | dimensionless, Hz | Optional logarithmic suspension model, both positive |
 | `volts` | V RMS | Signed source before filters, default 2.83 |
 | `delay_ms` | ms | Nonnegative delay, default 0 |
 | `filter` | | `none`, `lowpass2`, `highpass2`, `lowpass4` or `highpass4` |
@@ -45,7 +47,9 @@ Each named driver injects volume flow at `front` and withdraws it at `back` for 
 | `max_v_rms`, `max_a_rms` | V, A | Optional individual limits on filtered voltage and coil current |
 | `xmax_mm` | mm | Optional one-way peak travel limit for this driver |
 
-A passive radiator takes the five mechanical and motor fields through `bl_Tm`, the two node IDs and optional `xmax_mm`. Omit electrical parameters. The named filters are analog Butterworth second-order or Linkwitz–Riley fourth-order transfer functions. Imported T/S data often use loaded Mms. Use the [builder](builders.md) to remove a documented air-mass estimate.
+With creep enabled, `cms_mm_N` and `rms_Ns_m` are the high-frequency compliance C0 and baseline loss R0. Use the specified creep corner in Hz even if an added test mass shifts the resonance. See the [frequency-dependent driver](measure.md#frequency-dependent-driver) for equations and a worked example.
+
+A passive radiator can use suspension creep. It takes the five mechanical and motor fields through `bl_Tm`, the two node IDs and optional `xmax_mm`. Omit electrical parameters. The named filters are analog Butterworth second-order or Linkwitz–Riley fourth-order transfer functions. Imported T/S data often use loaded Mms. Use the [builder](builders.md) to remove a documented air-mass estimate.
 
 For a digital drive, supply both `fs_hz` and `sos` and omit the analog filter. Each section is `[b0,b1,b2,1,a1,a2]`. At frequency f, with q = exp(−j2πf/fs), its transfer is (b0 + b1 q + b2 q²)/(1 + a1 q + a2 q²). The signed voltage and delay apply once to the cascade. Validation rejects unstable or unnormalized denominators and samples at or above Nyquist. Check real hardware scaling, internal section saturation and numerical precision separately.
 

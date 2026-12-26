@@ -62,6 +62,26 @@ Both sweeps have equal nominal weight. The solver uses analytical derivatives an
 
 For the generated 241-point LR-2 sweeps with 9 g added mass, a series-coil fit gave 15.72% free-air relative RMS error. Enabling LR-2 reduced this to below 0.000001% and recovered 18 g Mms, 43.31649 Hz Fs, 1.4 mH L2 and 3.2 Ω R2. The independent 12 L fixture checks the resulting native driver with a zero front radiation load, matching its synthetic assumptions. Tests also cover different sweep grids, 80 seeded motors, noisy magnitudes, phase noise and isolated outliers. These synthetic checks demonstrate algorithmic recovery only.
 
-### Sources and scope
+### Frequency-dependent driver
 
-[Scimpy](https://github.com/maqifrnswa/scimpy) illustrates the ZMA-to-driver workflow. [REW's T/S manual](https://roomeqwizard.com/help/help/html/thielesmall.html) describes the known-load methods and fixture considerations. [VituixCAD help](https://kimmosaunisto.net/Software/VituixCAD/VituixCAD_help_30.html) describes the interchange formats. Acusim implements its own joint fit. Acquisition hardware, dual-mass estimation, suspension creep and nonlinear distortion are outside this model.
+The C++ solver can use the [Speakerbench manual's published impedance model](https://speakerbench.com/manual/). These optional terms are available through both JSON interfaces. For s = j2πf, use SI units inside the equations.
+
+- Supply `creep_beta` and `creep_hz` to replace the constant compliance with C(s) = C0 [1 + β ln(1 + 2π fcorner / s)]. The mechanical loss field is R0. The spring contributes 1/(s C(s)) to mechanical impedance. This captures frequency-dependent suspension behaviour in the small-signal model.
+- With `ke_ohm_sqrt_s`, the additional impedance in series with Re + s Le is the parallel combination of R2, s L2 and Ke √s. The complex square root uses the positive real branch. Without Ke the original LR-2 branch is unchanged.
+
+Example for the [SEAS reference](https://speakerbench.com/manual/data/ADV_L16RNX.json), with the manual's corner of 1.5 times the published Fs. The mapped series inductance is LEB and the shunted inductance is LE. The free-air fixture keeps Mms and releases both acoustic faces.
+
+```json
+{
+  "front": "front", "back": "rear", "sd_cm2": 104, "mmd_g": 14.8959,
+  "cms_mm_N": 0.7849, "rms_Ns_m": 1.714, "creep_beta": 0.1034, "creep_hz": 67.4775,
+  "re_ohm": 5.7212, "le_mH": 0.1258, "l2_mH": 1.1774,
+  "r2_ohm": 562.405, "ke_ohm_sqrt_s": 0.0386, "bl_Tm": 7.0089, "volts": 0.242
+}
+```
+
+For a radiating model first account for air mass. The [replication study](../studies/replication/README.md) includes an experimental two-sweep SciPy fit. `acusim.measure fit` continues to use the simpler series-coil or LR-2 method.
+
+## Sources and scope
+
+[Scimpy](https://github.com/maqifrnswa/scimpy) illustrates the ZMA-to-driver workflow. [REW's T/S manual](https://roomeqwizard.com/help/help/html/thielesmall.html) describes the known-load methods and fixture considerations. [VituixCAD help](https://kimmosaunisto.net/Software/VituixCAD/VituixCAD_help_30.html) describes the interchange formats. Acusim implements its own joint fit. Acquisition hardware, the proprietary dual-mass fit and nonlinear distortion are outside this workflow.

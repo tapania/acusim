@@ -26,6 +26,8 @@ struct Driver {
     double re=5.8, le=0.0004, bl=6.5; // bl=0 for passive radiator
     Drive drive{};
     double l2=0, r2=0; // optional additional shunted inductance (H, ohm)
+    double ke=0; // optional semi-inductance in parallel with l2 and r2 (ohm sqrt(s))
+    double creep_beta=0, creep_hz=0; // log compliance strength and corner
 };
 struct Outlet {
     int node=0;

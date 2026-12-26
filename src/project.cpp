@@ -249,14 +249,18 @@ Project compile(const J& j,bool variations) {
         x.front=node(d,"front"); x.back=node(d,"back");
         x.area=get(d,"sd_cm2")*.0001; x.mass=get(d,"mmd_g")*.001;
         x.compliance=get(d,"cms_mm_N")*.001; x.damping=get(d,"rms_Ns_m"); x.bl=get(d,"bl_Tm");
+        require(d["creep_beta"].is_null()==d["creep_hz"].is_null(),id+": give both creep_beta and creep_hz");
+        x.creep_beta=get(d,"creep_beta"); x.creep_hz=get(d,"creep_hz");
         if(x.bl==0) {
-            for(auto k:{"re_ohm","le_mH","l2_mH","r2_ohm","volts","delay_ms","filter","cutoff_hz","sos","fs_hz","max_v_rms","max_a_rms"})
+            for(auto k:{"re_ohm","le_mH","l2_mH","r2_ohm","ke_ohm_sqrt_s","volts","delay_ms","filter","cutoff_hz","sos","fs_hz","max_v_rms","max_a_rms"})
                 require(d[k].is_null(),id+": passive radiator cannot have "+k);
             x.re=1; x.le=0; x.drive.volts=0;
         } else {
             require(!d["re_ohm"].is_null(),id+": active driver requires re_ohm");
             require(d["l2_mH"].is_null()==d["r2_ohm"].is_null(),id+": give both l2_mH and r2_ohm");
             x.l2=.001*get(d,"l2_mH"); x.r2=get(d,"r2_ohm");
+            x.ke=get(d,"ke_ohm_sqrt_s");
+            require(!x.ke || x.l2>0,id+": ke_ohm_sqrt_s needs l2_mH and r2_ohm");
             x.re=get(d,"re_ohm"); x.le=.001*get(d,"le_mH");
             x.drive={get(d,"volts",2.83),get(d,"delay_ms")*.001,get(d,"cutoff_hz")};
             auto& f=d["filter"].string_value();

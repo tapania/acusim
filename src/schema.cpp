@@ -26,7 +26,8 @@ J one(List options) { return Obj{{"type","string"},{"enum",options}}; }
 J make_schema() {
     auto signed_num=num(-1e9);
     auto driver=object({
-        {"l2_mH",num()},{"r2_ohm",num()},
+        {"l2_mH",num()},{"r2_ohm",num()},{"ke_ohm_sqrt_s",num()},
+        {"creep_beta",num()},{"creep_hz",num()},
         {"fs_hz",num()},{"sos",arr(arr(signed_num,6,6),1,64)},
         {"max_v_rms",num()},{"max_a_rms",num()},{"xmax_mm",num()},{"front",text()},{"back",text()},{"sd_cm2",num()},{"mmd_g",num()},
         {"cms_mm_N",num()},{"rms_Ns_m",num(0)},{"re_ohm",num()},{"le_mH",num(0)},
