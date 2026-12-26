@@ -1,0 +1,146 @@
+#include "acusim/physics.hpp"
+#include <algorithm>
+#include <cstdlib>
+#include <iostream>
+
+using namespace acusim;
+using namespace acusim::physics;
+using std::numbers::pi;
+
+namespace {
+void check(bool pass, const char* message) {
+    if (!pass) {
+        std::cerr << "Physics test failed: " << message << "\n";
+        std::exit(1);
+    }
+}
+
+// Integral of the piston kernel over theta. Independent 8-point Gauss rule
+// on each subinterval. Avoid subtracting nearly equal values as ka -> 0.
+Complex quadrature(double ka) {
+    constexpr double x[] = {0.1834346424956498, 0.5255324099163290, 0.7966664774136267, 0.9602898564975363};
+    constexpr double w[] = {0.3626837833783620, 0.3137066458778873, 0.2223810344533745, 0.1012285362903763};
+    const int n = 8 + int(2*ka);
+    Complex integral{};
+    for (int i=0; i<n; ++i) {
+        for (int k=0; k<4; ++k) {
+            for (double sign : {-1., 1.}) {
+                double theta = (i + .5 + .5*sign*x[k]) * (pi/(2*n));
+                double c = std::cos(theta), a = ka*std::sin(theta), s = std::sin(a);
+                integral += (w[k]*c*c) * Complex{2*s*s, std::sin(2*a)};
+            }
+        }
+    }
+    return integral / double(n);
+}
+
+void piston_test() {
+    double worst=0;
+    for (int i=0; i<=1000; ++i) {
+        double ka = i < 800 ? i/100. : 8.*std::exp((i-800)/60.);
+        auto val = detail::piston(ka);
+        worst = std::max(worst, std::abs(val-quadrature(ka)));
+        check(val.real() >= 0, "passive radiation");
+        check(std::abs(1.-detail::jinc(2*ka)-val.real()) < 2e-15, "far-field consistency");
+    }
+    check(worst < 2e-13, "radiation vs quadrature");
+    constexpr double x=1e-10;
+    auto low = detail::piston(x);
+    check(std::abs(low.real()/(x*x) - .5)<1e-15, "low ka resistance");
+    check(std::abs(low.imag()/x-8/(3*pi))<2e-15, "low ka reactance");
+    Air air;
+    double area = .02, f = 3000;
+    auto ka = 2*pi*f/air.c * std::sqrt(area/pi);
+    check(std::abs(radiation(area,f,air)*area/(air.rho*air.c)-quadrature(ka)) < 5e-14,
+          "radiation dimensions");
+    std::cout << "Piston vs quadrature (1001 points), worst absolute error " << worst << '\n';
+}
+
+Matrix product(Matrix l, Matrix r) {
+    return {l.A*r.A+l.B*r.C, l.A*r.B+l.B*r.D, l.C*r.A+l.D*r.C, l.C*r.B+l.D*r.D};
+}
+
+// Independent midpoint stair-step approximation.
+Matrix reference(const Duct& tube, double f, int n) {
+    Air air;
+    Complex u{tube.loss*tube.length/n, 2*pi*f*tube.length/(air.c*n)};
+    auto c=std::cosh(u), s=std::sinh(u);
+    Matrix result{1,0,0,1};
+    for (int i=0; i<n; ++i) {
+        const double t = (i+.5)/n;
+        const double q = (1-t)*std::sqrt(tube.area) + t*std::sqrt(tube.end_area);
+        const double area = tube.shape == Shape::conical ? q*q
+                          : tube.area * std::pow(tube.end_area/tube.area, t);
+        const double z = air.rho*air.c/area;
+        result = product(result, {c, z*s, s/z, c});
+    }
+    return result;
+}
+
+void duct_test() {
+    constexpr Air air;
+    constexpr double len = .4;
+    for (auto shape : {Shape::conical, Shape::exponential}) {
+        for (double area : {.001, .01, .04}) {
+            for (double loss : {0., .3}) {
+                Duct d{0,1,len,.01,area,loss,shape};
+                double f0 = std::abs(std::log(std::sqrt(area/d.area))) * air.c / (2*pi*len);
+                for (double f : {0., 1e-8, .2, f0, 40., 100., 500., 1200.}) {
+                    auto m = transfer(d,f,air);
+                    check(std::abs(m.A*m.D-m.B*m.C-1.) < 2e-13, "two-port reciprocity");
+                    auto reverse=d;
+                    std::swap(reverse.area,reverse.end_area);
+                    auto r = transfer(reverse,f,air);
+                    check(std::abs(r.D-m.A) < 1e-13, "reverse transfer");
+                    auto coarse = reference(d,f,1024), fine = reference(d,f,2048);
+                    const double z = air.rho*air.c/std::sqrt(area*d.area);
+                    auto agrees = [](Complex a, Complex b, Complex c) {
+                        return std::abs(a-(4.*b-c)/3.) < 1e-9;
+                    };
+                    check(agrees(m.A, fine.A, coarse.A) && agrees(m.B/z, fine.B/z, coarse.B/z)
+                       && agrees(m.C*z, fine.C*z, coarse.C*z) && agrees(m.D, fine.D, coarse.D),
+                          "taper vs Richardson-extrapolated cylinder cascade");
+                }
+            }
+        }
+    }
+
+    Duct d{0,1,len,.01,.01,0,Shape::cylinder};
+    auto m = transfer(d,air.c/(2*len),air);
+    check(std::abs(m.A+1.)<1e-14 && std::abs(m.B)<1e-10, "half-wave cylinder");
+    d.loss=.3;
+    auto lossy=transfer(d,100.,air);
+    double z=air.rho*air.c/d.area;
+    check(std::abs(std::abs(lossy.A+lossy.B/z)-std::exp(d.loss*d.length))<1e-14, "positive attenuation");
+}
+
+void field_and_filters() {
+    constexpr Air a;
+    Outlet o;
+    auto p=far_field(o,a.c,a,0,0,2.);
+    check(std::abs(p-Complex{0,a.rho*a.c/2}) < 1e-12, "on-axis field");
+    o.z=.25;
+    check(std::abs(far_field(o,a.c,a,0,0,2.)-Complex{0,1}*p)<1e-12, "axial phase");
+    check(far_field(o,a.c,a,180,0,2.) == Complex{}, "rigid baffle");
+    o.z=0;
+    o.y=.25;
+    auto lat=far_field(o,a.c,a,90,0,2.);
+    check(std::abs(far_field(o,a.c,a,0,90,2.)-Complex{0,1}*lat)<1e-12, "vertical phase");
+    check(std::abs(detail::jinc(3.8317059702075125)) < 1e-14, "first piston null");
+    check(detail::jinc(5.)<0, "signed sidelobe");
+    Drive lp{1.,0.,100.,Filter::lowpass4}, hp{1.,0.,100.,Filter::highpass4};
+    check(std::abs(voltage(lp,100.) + .5)<1e-14, "LR4 at crossover");
+    for (double f : {0., 40., 100., 300., 20000.}) {
+        check(std::abs(std::abs(voltage(lp,f)+voltage(hp,f))-1.)<1e-14, "LR4 sum");
+    }
+    lp.filter=Filter::lowpass2;
+    check(std::abs(voltage(lp,100.)-Complex{0,-1/std::numbers::sqrt2})<1e-14, "Butterworth");
+    check(std::abs(voltage({-1,.0025},100.)-Complex{0,1})<1e-14, "delay and polarity");
+}
+}
+
+int main() {
+    piston_test();
+    duct_test();
+    field_and_filters();
+}
