@@ -51,6 +51,16 @@ if choice["summary"]["feasible"]:
     print(polar["samples"][0]["listening_window_db"])
 ```
 
+## Baffled round horns
+
+```sh
+build/acusim simulate @horn --csv > build/horn.csv
+build/acusim polar @horn > build/pattern.json
+PYTHONPATH=python python3 studies/horn/coverage.py --out build/horns
+```
+
+[Shape a waveguide](docs/horn.md) with a conical, exponential, tractrix, oblate spheroidal or custom profile. The axisymmetric Helmholtz solver couples the air inside the flare to a radiating half-space and the electrical driver. [Reproduce the external checks](studies/horn/README.md). Against 144 off-axis readings digitized from Post and Hixson's experiments, the RMS difference was 0.89 dB. The axial pressure coefficient still shows a level offset of roughly 3 dB.
+
 ## Checks against public speaker data
 
 [Reproduce the external benchmarks](studies/replication/README.md) using two physical measurement sources, digitized LTspice and WinISD plots, and a published reflex tuning. The native driver accepts optional frequency-dependent suspension compliance and coil losses. On the SEAS L16RNX, holding out an entire added-mass sweep gave 1.56% and 1.85% relative complex impedance RMS error in the two tests from 10 Hz to 1 kHz. Fitting the same band and extrapolating above 1 kHz performed poorly.
@@ -103,6 +113,7 @@ Use `@name` for an embedded example or `-` for stdin. Commands emit JSON on stdo
 | [passive](examples/passive.json) | How much moving mass should the radiator have? |
 | [bandpass](examples/bandpass.json) | Can two chambers and a single vent cover a specified passband? |
 | [quarterwave](examples/quarterwave.json) | Where should a driver tap a damped line? |
+| [horn](examples/horn.json) | How does the flare change the beam, throat impedance and diaphragm travel? |
 | [tapped](examples/tapped.json) | How do two driver taps couple through an expanding horn? |
 | [two_way](examples/two_way.json) | What crossover, gain and delay flatten a monitor? |
 | [cabinet](examples/cabinet.json) | How does sound wrap around a finite enclosure? |
@@ -129,8 +140,9 @@ Use `ac.examples()`, `ac.schema()` and `ac.validate(design)` for discovery. All 
 
 1. Start with a pressure network and baffled pistons for quick exploration. Driver feedback, straight and tapered ducts, coils, passive radiators and crossovers run on a compact compiled graph.
 2. Add [exterior BEM](docs/bem.md) when diffraction, rear radiation or mutual loading matters. Acusim solves one source basis per frequency and feeds the complex pressure loads back into the acoustic network.
-3. Recheck on a denser frequency grid and finer mesh. Inspect motion, port speed and power outside the target band. Confirm with measurements before committing to tooling.
+3. Choose the [axisymmetric horn](docs/horn.md) for a single circular aperture in a large baffle when the radial pressure distribution matters.
+4. Recheck on a denser frequency grid and finer mesh. Inspect motion, port speed and power outside the target band. Confirm with measurements before committing to tooling.
 
-The model uses linear pistons, uniform chambers and 1D duct propagation. Interior acoustic FEM, structural cone or cabinet modes, turbulent flow, thermal compression and detailed assembly checks remain outside its scope. Exterior BEM is experimental and can show spurious interior resonances. The project is suitable for screening and hypothesis testing. External checks so far cover selected small-signal drivers and enclosures. There is no head-to-head AKABAK benchmark.
+The network uses linear pistons, uniform chambers and 1D duct propagation. The horn domain also resolves radial waves. General 3D interior FEM, structural cone or cabinet modes, turbulent flow, thermal compression and detailed assembly checks remain outside its scope. Exterior BEM is experimental and can show spurious interior resonances. The project is suitable for screening and hypothesis testing. External checks so far cover selected small-signal drivers, enclosures and baffled round horns. There is no head-to-head AKABAK benchmark.
 
 [Design format](docs/design.md) · [Physics](docs/physics.md) · [Network solver](docs/network.md) · [Exterior solver](docs/bem.md) · [Benchmarks](docs/results.md) · [Agent instructions](AGENTS.md)

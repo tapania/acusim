@@ -1,6 +1,7 @@
 #pragma once
 #include "acusim/model.hpp"
 #include "acusim/bem.hpp"
+#include "acusim/horn.hpp"
 #include "json11.hpp"
 #include <string>
 #include <map>
@@ -20,6 +21,8 @@ struct Knob {
 };
 struct Radiation {
     std::vector<Complex> load, field; // Pa per m^3/s
+    std::vector<Complex> mouth;
+    double power_error=0;
 };
 struct Project {
     Model model;
@@ -28,6 +31,7 @@ struct Project {
     std::vector<std::array<double,2>> angles;
     std::vector<Knob> knobs;
     std::optional<bem::Mesh> mesh;
+    std::optional<horn::Profile> waveguide;
     std::vector<string> warnings,probes;
     std::vector<bem::Vec3> points;
     std::vector<Radiation> external;

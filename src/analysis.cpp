@@ -161,6 +161,8 @@ J analyze(const J& input) {
             }
             electrical[name]=std::move(motor);
         }
+        if(r["horn"].is_object())
+            limit.add(f,"horn.throat_peak_m_s",r["horn"]["throat_peak_m_s"].number_value(),goal["max_duct_m_s"].number_value());
         for(auto& [name,duct]:r["ducts"].object_items())
             limit.add(f,"ducts."+name+".peak_m_s",duct["peak_m_s"].number_value(),goal["max_duct_m_s"].number_value());
         if(passive) {

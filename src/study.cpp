@@ -48,9 +48,21 @@ J detail(const Project& p,const Model& m,const Sample& s,const Radiation& r,doub
              {"peak_m_s",std::numbers::sqrt2*std::max(std::abs(s.duct_in[i])/d.area,
                                                      std::abs(s.duct_out[i])/d.end_area)}};
     }
-    return Obj{{"hz",hz},{"fields",std::move(fields)},{"nodes_pa",std::move(nodes)},
+    Obj row{{"hz",hz},{"fields",std::move(fields)},{"nodes_pa",std::move(nodes)},
                {"drivers",std::move(drivers)},{"outlets_m3_s",std::move(outlets)},
                {"ducts",std::move(ducts)},{"watts",watts}};
+    if(p.waveguide) {
+        double area=std::numbers::pi*std::pow(p.waveguide->wall.front().radius,2);
+        Complex z=r.load[0]*area/(m.air.rho*m.air.c);
+        List mouth;
+        for(auto v:r.mouth) mouth.emplace_back(phasor(v));
+        row["horn"]=Obj{{"mouth_velocity_ratio",std::move(mouth)},{"z_pa_s_m3",phasor(r.load[0])},{"z_normalized",phasor(z)},
+                         {"reflection",phasor((z-1.)/(z+1.))},
+                         {"radiated_w",r.load[0].real()*std::norm(s.flow[0])},
+                         {"throat_peak_m_s",std::numbers::sqrt2*std::abs(s.flow[0])/area},
+                         {"normalized_power_error",r.power_error}};
+    }
+    return row;
 }
 Study::Study(const Project& design):p(design) {
     // Interleave extremes and midpoints. A partial nonnegative objective
@@ -75,10 +87,30 @@ Study::Study(const Project& design):p(design) {
     }
     if(n*p.angles.size()*p.hz.size()+(p.mesh?n*n*p.hz.size():0)>8000000)
         throw std::invalid_argument("radiation cache too large, split this sweep");
-    parallel(p.threads,int(generated.size()),[&](int,int k){
+    std::vector<double> cosines;
+    int workers=p.threads;
+    if(p.waveguide) {
+        auto& h=*p.waveguide;
+        for(auto d:dirs) cosines.push_back(d[2]);
+        auto g=horn::inspect(h);
+        metadata={{"modes",h.modes},{"elements",g.elements},{"volume_l",g.volume*1000},
+                  {"throat_area_cm2",g.throat_area*1e4},{"mouth_area_cm2",g.mouth_area*1e4},
+                  {"elements_per_shortest_wavelength",m.air.c/(g.max_step*p.hz.back())}};
+        // Bound simultaneous band factorizations to about 384 MiB.
+        size_t bytes=sizeof(Complex)*size_t(2*g.elements+1)*h.modes*(9*h.modes-2);
+        workers=std::min(workers,std::max(1,int((384u<<20)/bytes)));
+    }
+    parallel(workers,int(generated.size()),[&](int,int k){
         auto& r=generated[k];
         double f=p.hz[k];
-        if(p.mesh) {
+        if(p.waveguide) {
+            auto b=p.points.empty()?horn::solve(*p.waveguide,f,cosines,p.distance,m.air)
+                                   :horn::solve_points(*p.waveguide,f,p.points,m.air);
+            r.mouth=std::move(b.mouth);
+            r.load={b.impedance};
+            r.field=std::move(b.field);
+            r.power_error=b.power_error;
+        } else if(p.mesh) {
             auto b=p.points.empty()?bem::solve(*p.mesh,f,dirs,p.distance,m.air.rho,m.air.c)
                                      :bem::solve_points(*p.mesh,f,p.points,m.air.rho,m.air.c);
             if(size_t(b.sources)!=n) throw std::runtime_error("BEM outlet count mismatch");
@@ -136,7 +168,7 @@ struct Diagnostics {
     std::vector<Motor> motors;
     std::vector<Field> fields;
     std::vector<Peak> speeds;
-    Peak power;
+    Peak power,throat;
     explicit Diagnostics(const Project& p):
         motors(p.drivers.size()),fields(p.angles.size()),speeds(p.ducts.size()) {}
 
@@ -166,10 +198,12 @@ struct Diagnostics {
             else item["angles_deg"]=p.angles[a];
             responses.push_back(std::move(item));
         }
-        return {{"drivers",drivers},{"ducts",ducts},{"responses",responses},
+        Obj out{{"drivers",drivers},{"ducts",ducts},{"responses",responses},
                 {"total_w",power.result(p.power,10)},
                 {"evaluated_band_hz",List{p.hz[p.band_begin],p.hz[p.band_end-1]}},
                 {"limit_sweep_hz",List{p.hz.front(),p.hz.back()}}};
+        if(p.waveguide) out["throat_peak_m_s"]=throat.result(p.speed);
+        return out;
     }
 };
 
@@ -253,6 +287,12 @@ Score Trial::evaluate(const Study& study,const Score* cutoff,List* rows,bool ref
             score.speed=std::max(score.speed,speed);
             if(feedback) feedback->speeds[i].add(speed,f);
         }
+        if(p.waveguide) {
+            double area=pi*std::pow(p.waveguide->wall.front().radius,2);
+            double speed=std::numbers::sqrt2*std::abs(sample.flow[0])/area;
+            score.speed=std::max(score.speed,speed);
+            if(feedback) feedback->throat.add(speed,f);
+        }
         if(feedback) feedback->power.add(power,f);
         limit(score.watts,p.power);
         limit(score.peak_mm,p.excursion);
@@ -267,7 +307,7 @@ Score Trial::evaluate(const Study& study,const Score* cutoff,List* rows,bool ref
 J run(const string& action,const J& input,bool summary) {
     auto p=compile(input);
     Obj answer{{"warnings",p.warnings},{"angles_deg",p.angles},{"distance_m",p.distance},
-               {"radiation",p.mesh?"bem":"baffled_pistons"}};
+               {"radiation",p.waveguide?"axisymmetric_horn":p.mesh?"bem":"baffled_pistons"}};
     if(!p.points.empty()) {
         answer.erase("angles_deg"); answer.erase("distance_m");
         answer["points_mm"]=input["points_mm"];
@@ -285,6 +325,7 @@ J run(const string& action,const J& input,bool summary) {
     }
     if(action=="optimize" && p.knobs.empty()) throw std::invalid_argument("optimize requires goal.vary");
     Study study(p);
+    if(p.waveguide) answer["horn"]=study.metadata;
     if(p.mesh) {
         answer["mesh"]=study.metadata;
         if(study.metadata.at("elements_per_shortest_wavelength").number_value()<6) {

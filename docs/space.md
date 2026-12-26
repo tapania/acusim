@@ -8,6 +8,8 @@ build/acusim job room | build/acusim room - > build/seats.json
 build/acusim job impulse | build/acusim impulse - > build/impulse.json
 ```
 
+For [axisymmetric horns](horn.md), measure xyz from the mouth centre. The Rayleigh integral requires forward points at least 1.5 mouth radii away.
+
 ## Microphones at finite distances
 
 Use `points_mm` in a design to specify 1–720 xyz positions in place of `angles_deg` and `distance_m`. Results preserve their order and use IDs `p0`, `p1`, etc. This works in the ordinary simulator, diagnostics, analysis, tolerance runs, optimization and passive crossovers. Imported boundary data must already contain the desired fields. The [polar command](polar.md) replaces finite positions with angular sampling.

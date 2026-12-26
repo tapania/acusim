@@ -291,7 +291,7 @@ J polar(const J& job) {
         p.warnings.push_back("Silent axis at some frequencies. Normalized cuts and beamwidths there are undefined.");
     Obj out{{"angles_deg",grid.angles}, {"step_deg",step}, {"beam_drop_db",drop},
             {"distance_m",distance ? J(distance) : J()},
-            {"radiation",imported ? "imported" : (baffled ? "baffled_pistons" : "bem")},
+            {"radiation",imported ? "imported" : p.waveguide ? "axisymmetric_horn" : (baffled ? "baffled_pistons" : "bem")},
             {"drive",with_crossover ? "crossover" : "individual"},
             {"power_method",imported ? "two_plane" : "gauss_legendre"},
             {"max_power_delta_db",max_delta}, {"warnings",p.warnings}, {"samples",std::move(rows)}};
@@ -300,6 +300,7 @@ J polar(const J& job) {
         out["sphere_points"] = int(grid.fine.weights.size());
     }
     if (p.mesh) out["mesh"] = study.metadata;
+    if (p.waveguide) out["horn"]=study.metadata;
     return out;
 }
 }

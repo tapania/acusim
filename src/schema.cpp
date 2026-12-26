@@ -60,7 +60,12 @@ J make_schema() {
                     {"additionalProperties",arr(signed_num,2,2)}}},
         {"budget",integer(1,100000)},{"seed",integer(0,1000000)}
     });
+    auto waveguide=object({
+        {"wall_mm",arr(arr(num(0,100000),2,2),2,513)},
+        {"modes",integer(1,28)},{"elements",integer(1,512)}
+    },{"wall_mm"});
     auto root=object({
+        {"horn",waveguide},
         {"name",text()},{"notes",text()},{"nodes",named(num(0),2,64)},
         {"leaks",named(num(0),0,64)},{"drivers",named(driver,1,128)},
         {"ducts",named(duct,0,254)},{"outlets",named(outlet,1,64)},

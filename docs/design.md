@@ -59,6 +59,8 @@ Each optional `ducts` entry has `from` and `to` node IDs, `length_mm` and upstre
 
 Each key in `outlets` names an existing node. Give it `area_cm2` and optional `xyz_mm` relative to the origin. In the analytic model each outlet is a baffled piston facing +z. Position changes relative phase. Fields add coherently and vanish behind the baffle. In the [BEM model](bem.md), mesh patches determine the radiating areas, positions, orientations and all mutual loads. Omit offsets in this mode. Keep aperture area consistent with the final duct or driver. The solver preserves volume flow when areas differ.
 
+A [horn](horn.md) accepts one outlet at the throat, a circular wall profile and optionally a mesh resolution. It replaces the piston radiation load and field. Omit `bem`, `boundary` and outlet offsets. Its air volume counts toward `max_litres` and the peak input speed counts toward `max_duct_m_s`.
+
 ### Sweep and coordinates
 
 - `air` optionally sets `rho` in kg/m³ and `c` in m/s. Defaults are 1.204 and 343.

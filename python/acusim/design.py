@@ -3,7 +3,8 @@
 import math
 import re
 
-__all__ = ["ts_driver", "piston_mass_g", "add_line", "cabinet_mesh", "add_cabinet", "probe_plane"]
+__all__ = ["ts_driver", "piston_mass_g", "add_line", "cabinet_mesh", "add_cabinet", "probe_plane",
+           "horn_profile"]
 
 
 def _check(ok, message):
@@ -166,3 +167,41 @@ def probe_plane(origin_mm, u_mm, v_mm, shape=(13, 9)):
     return [[_number(o + x*u/(nx-1) + y*v/(ny-1), -1e9)
              for o, u, v in zip(origin_mm, u_mm, v_mm)]
             for y in range(ny) for x in range(nx)]
+
+
+def horn_profile(kind, throat_radius_mm, mouth_radius_mm, length_mm=None, *,
+                 segments=48, modes=None, elements=None):
+    """Build the horn object. Tractrix uses its natural length unless stretched."""
+    a = _number(throat_radius_mm, .01, 1e5)
+    b = _number(mouth_radius_mm, a, 1e5)
+    _check(kind in ("conical", "exponential", "tractrix", "oblate_spheroid"),
+           "unknown horn profile")
+    _check(type(segments) is int and 1 <= segments <= 512, "expected 1..512 segments")
+    if kind == "tractrix":
+        _check(b > a, "tractrix requires a flare")
+        u0 = math.acosh(b/a)
+        zoom = u0 - math.tanh(u0)
+        if length_mm is None:
+            length_mm = b * zoom
+    length = _number(length_mm, 1e-6, 1e5)
+    wall = [[0, a]]
+    if kind != "conical":
+        for i in range(1, segments):
+            t = i/segments
+            if kind == "tractrix":
+                u = (1-t)*u0
+                z, r = length*(1-(u-math.tanh(u))/zoom), b/math.cosh(u)
+            elif kind == "oblate_spheroid":
+                z, r = length*t, math.sqrt(a*a+(b*b-a*a)*t*t)
+            else:
+                z, r = length*t, a*(b/a)**t
+            wall.append([z, r])
+    wall.append([length, b])
+    _check(all(q[0]-p[0] >= 1e-6 for p, q in zip(wall, wall[1:])),
+           "stations too close, use fewer segments")
+    h = dict(wall_mm=wall)
+    for name, value, limit in (("modes", modes, 28), ("elements", elements, 512)):
+        if value is not None:
+            _check(type(value) is int and 1 <= value <= limit, f"invalid {name}")
+            h[name] = value
+    return h

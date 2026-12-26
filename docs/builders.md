@@ -5,6 +5,8 @@ are independent and run with the Python bindings installed. Pass the same
 objects to `acusim.validate`, `acusim.simulate`, or write them with
 `json.dump` for the CLI. The numbers are illustrative, not manufacturer data.
 
+For smooth horn profiles see [horn_profile and a flare search](horn.md).
+
 ## Fold a tapered line and tap it with a driver
 
 ```python

@@ -35,6 +35,8 @@ string table(const J& result) {
         if(!d["current_a"].is_null()) s<<","<<id<<"_z_real_ohm,"<<id<<"_z_imag_ohm";
     }
     for(auto& [id,d]:first["ducts"].object_items()) s<<","<<id<<"_peak_m_s";
+    if(first["horn"].is_object())
+        s<<",horn_z_real_normalized,horn_z_imag_normalized,horn_throat_peak_m_s,horn_radiated_w";
     s<<'\n';
     for(auto& row:rows) {
         size_t i=0;
@@ -53,6 +55,11 @@ string table(const J& result) {
                 }
             }
             for(auto& [id,d]:row["ducts"].object_items()) s<<','<<d["peak_m_s"].number_value();
+            if(row["horn"].is_object()) {
+                auto& h=row["horn"];
+                s<<','<<h["z_normalized"][0].number_value()<<','<<h["z_normalized"][1].number_value()
+                 <<','<<h["throat_peak_m_s"].number_value()<<','<<h["radiated_w"].number_value();
+            }
             s<<'\n';
         }
     }

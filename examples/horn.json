@@ -1,0 +1,17 @@
+{
+  "name": "Baffled conical horn with a sealed rear chamber",
+  "notes": "Hypothetical direct piston, dry mass. The outlet is the throat. The mouth is flush with the baffle. Verify resolution and driver behaviour.",
+  "nodes": {"rear": 0.35, "throat": 0},
+  "drivers": {"mid": {
+    "front": "throat", "back": "rear", "sd_cm2": 19.63495408,
+    "mmd_g": 1.8, "cms_mm_N": 0.42, "rms_Ns_m": 0.65,
+    "re_ohm": 5.6, "le_mH": 0.09, "bl_Tm": 4.2, "volts": 2.83
+  }},
+  "outlets": {"throat": {"area_cm2": 19.63495408}},
+  "horn": {"wall_mm": [[0, 25], [175, 100]], "modes": 10, "elements": 48},
+  "sweep": {"start_hz": 400, "stop_hz": 5500, "points": 31},
+  "angles_deg": [[0, 0], [15, 0], [30, 0], [45, 0], [60, 0], [90, 0]],
+  "goal": {"target_db": 95, "max_peak_mm": 1.5, "max_duct_m_s": 15, "max_w": 8,
+           "vary": {"nodes.rear": [0.12, 0.8], "drivers.mid.volts": [1.4, 4]}, "budget": 64},
+  "threads": 2
+}

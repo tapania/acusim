@@ -303,10 +303,40 @@ Project compile(const J& j,bool variations) {
     frequencies(p,j);
     for(auto& d:m.drivers) if(!d.drive.sos.empty())
         require(p.hz.back()<d.drive.fs/2,"sweep reaches or exceeds Nyquist");
+    if(!j["horn"].is_null()) {
+        auto& spec=j["horn"];
+        require(j["bem"].is_null() && j["boundary"].is_null(),
+                "horn provides its own baffled radiation, omit bem and boundary");
+        require(m.outlets.size()==1,"horn needs exactly one throat outlet");
+        auto& o=m.outlets.front();
+        require(!o.x && !o.y && !o.z,"horn sets the origin at its mouth, omit xyz_mm");
+        auto& h=p.waveguide.emplace();
+        for(auto& row:spec["wall_mm"].array_items())
+            h.wall.push_back({row[0].number_value()*.001,row[1].number_value()*.001});
+        double k=2*std::numbers::pi*p.hz.back()/m.air.c;
+        double ka=k*h.wall.back().radius;
+        require(ka<=80,"horn mouth ka must not exceed 80");
+        h.modes=int(get(spec,"modes",std::min(28.,std::max(8.,std::ceil(ka*.65)+4))));
+        h.elements=int(get(spec,"elements",std::min(512.,std::max(32.,std::ceil(1.6*k*h.wall.back().z)))));
+        auto g=horn::inspect(h);
+        require(std::abs(o.area/g.throat_area-1)<.001,"horn outlet area must match the throat disk within 0.1%");
+        p.external_litres=g.volume*1000;
+        p.warnings.push_back("Lossless axisymmetric horn, uniform piston throat and infinite baffle. Check wall, radial and axial refinement.");
+        if(k*g.max_step>.8) p.warnings.push_back("Coarse horn mesh. Increase elements to at least eight per wavelength.");
+        double widest=0;
+        for(auto t:h.wall) widest=std::max(widest,t.radius);
+        if(h.modes<k*widest*.65+3) p.warnings.push_back("Low radial resolution. Increase horn modes and check off-axis convergence.");
+        if(k*h.wall.front().radius>3.8317)
+            p.warnings.push_back("Axisymmetric higher modes can propagate at the throat. Verify the assumed uniform inlet velocity.");
+    }
     surface(p,j["bem"]);
     if(!p.points.empty()) {
         if(p.mesh) bem::validate_exterior(*p.mesh,p.points);
-        else for(auto& pt:p.points) for(auto& o:m.outlets)
+        else if(p.waveguide) {
+            for(auto& pt:p.points)
+                require(pt[2]>=0 && std::hypot(pt[0],pt[1],pt[2])>=1.5*p.waveguide->wall.back().radius,
+                        "horn points must be in front of the mouth at least 1.5 mouth radii from its centre");
+        } else for(auto& pt:p.points) for(auto& o:m.outlets)
             require(pt[2]>o.z,"piston points_mm must be in front of every baffle plane");
     }
     variables(p,j,variations);
