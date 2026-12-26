@@ -1,0 +1,146 @@
+{
+  "design": {
+    "name": "Passive two-way monitor",
+    "nodes": {
+      "box": 5,
+      "front": 0,
+      "cup": 0.04,
+      "dome": 0
+    },
+    "drivers": {
+      "woofer": {
+        "front": "front",
+        "back": "box",
+        "sd_cm2": 80,
+        "mmd_g": 12,
+        "cms_mm_N": 0.8,
+        "rms_Ns_m": 1.1,
+        "re_ohm": 5.8,
+        "le_mH": 0.4,
+        "bl_Tm": 6.5
+      },
+      "tweeter": {
+        "front": "dome",
+        "back": "cup",
+        "sd_cm2": 6,
+        "mmd_g": 0.32,
+        "cms_mm_N": 0.16,
+        "rms_Ns_m": 0.5,
+        "re_ohm": 5,
+        "le_mH": 0.03,
+        "bl_Tm": 2.3
+      }
+    },
+    "outlets": {
+      "front": {
+        "area_cm2": 80,
+        "xyz_mm": [
+          0,
+          -45,
+          -18
+        ]
+      },
+      "dome": {
+        "area_cm2": 6,
+        "xyz_mm": [
+          0,
+          45,
+          0
+        ]
+      }
+    },
+    "sweep": {
+      "start_hz": 500,
+      "stop_hz": 8500,
+      "points": 121
+    },
+    "goal": {
+      "target_db": 85,
+      "band_hz": [
+        500,
+        8000
+      ],
+      "max_peak_mm": 3,
+      "max_w": 20
+    },
+    "notes": "Illustrative synthetic drivers and illustrative component ratings. Use measured data and check actual amplifier load before building.",
+    "angles_deg": [
+      [
+        0,
+        0
+      ],
+      [
+        30,
+        0
+      ],
+      [
+        60,
+        0
+      ],
+      [
+        0,
+        15
+      ],
+      [
+        0,
+        -15
+      ],
+      [
+        0,
+        30
+      ]
+    ]
+  },
+  "source_v_rms": 2.83,
+  "source_ohm": 0.08,
+  "min_ohm": 4,
+  "max_a_rms": 1,
+  "connections": {
+    "woofer": [
+      "bass",
+      "0"
+    ],
+    "tweeter": [
+      "pad",
+      "0"
+    ]
+  },
+  "parts": {
+    "L1": {
+      "to": "bass",
+      "l_mH": 1.5,
+      "r_ohm": 0.19,
+      "from": "in"
+    },
+    "C1": {
+      "from": "bass",
+      "to": "0",
+      "c_uF": 22,
+      "r_ohm": 0.06
+    },
+    "C2": {
+      "to": "high",
+      "c_uF": 10,
+      "r_ohm": 0.04,
+      "from": "in"
+    },
+    "L2": {
+      "from": "high",
+      "to": "0",
+      "l_mH": 0.56,
+      "r_ohm": 0.23
+    },
+    "R1": {
+      "from": "high",
+      "to": "pad",
+      "r_ohm": 1.5,
+      "max_w": 5
+    },
+    "R2": {
+      "from": "pad",
+      "to": "0",
+      "r_ohm": 47,
+      "max_w": 5
+    }
+  }
+}

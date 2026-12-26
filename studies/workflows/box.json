@@ -1,0 +1,27 @@
+{
+  "ts": {
+    "fs_hz": 45,
+    "qes": 0.44,
+    "qms": 4.2,
+    "vas_l": 20,
+    "sd_cm2": 120,
+    "air_mass_g": 1,
+    "re_ohm": 5.8,
+    "le_mH": 0.35
+  },
+  "cabinet": {
+    "material": "plywood",
+    "wall_mm": 18,
+    "width_mm": 240,
+    "height_mm": 400,
+    "displacement_l": 1.2
+  },
+  "vented": {
+    "net_l": 24,
+    "fb_hz": 45,
+    "count": 2,
+    "diameter_mm": 44,
+    "tube_wall_mm": 2,
+    "end_correction_mm": 32
+  }
+}

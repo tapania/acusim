@@ -1,0 +1,77 @@
+{
+  "design": {
+    "name": "Bass reflex",
+    "nodes": {
+      "box": 5,
+      "front": 0,
+      "port": 0
+    },
+    "drivers": {
+      "woofer": {
+        "front": "front",
+        "back": "box",
+        "sd_cm2": 80,
+        "mmd_g": 12,
+        "cms_mm_N": 0.8,
+        "rms_Ns_m": 1.1,
+        "re_ohm": 5.8,
+        "le_mH": 0.4,
+        "bl_Tm": 6.5,
+        "volts": 2.83,
+        "l2_mH": 1.4,
+        "r2_ohm": 3.2,
+        "max_a_rms": 1.2,
+        "max_v_rms": 10,
+        "xmax_mm": 4
+      }
+    },
+    "outlets": {
+      "front": {
+        "area_cm2": 80,
+        "xyz_mm": [
+          0,
+          0,
+          0
+        ]
+      },
+      "port": {
+        "area_cm2": 14,
+        "xyz_mm": [
+          0,
+          -103,
+          0
+        ]
+      }
+    },
+    "sweep": {
+      "start_hz": 42,
+      "stop_hz": 250,
+      "points": 121
+    },
+    "goal": {
+      "target_db": 86,
+      "max_peak_mm": 5,
+      "max_duct_m_s": 17,
+      "max_w": 20,
+      "budget": 256,
+      "band_hz": [
+        65,
+        200
+      ]
+    },
+    "notes": "Ideal straight vent. Add an inner end correction to its physical length. The outside radiation load is already modeled.",
+    "ducts": {
+      "vent": {
+        "from": "box",
+        "to": "port",
+        "length_mm": 90,
+        "area_cm2": 14,
+        "loss_Np_m": 0.07
+      }
+    }
+  },
+  "sample_rate_hz": 4096,
+  "fft_size": 2048,
+  "high_hz": 800,
+  "taper": 0.02
+}

@@ -58,7 +58,7 @@ void surface(Project& p,const J& b) {
 void boundary(Project& p,const J& j) {
     auto& b=j["boundary"];
     if(b.is_null()) return;
-    for(auto key:{"bem","sweep","angles_deg","distance_m"})
+    for(auto key:{"bem","sweep","angles_deg","distance_m","points_mm"})
         require(j[key].is_null(),string("boundary replaces ")+key);
     auto n=p.outlets.size();
     std::vector<int> order;
@@ -115,6 +115,14 @@ void frequencies(Project& p,const J& j) {
         require(std::abs(pair[1].number_value())<=90,"elevation must be in [-90,90]");
         p.angles.push_back({pair[0].number_value(),pair[1].number_value()});
     }
+    if(!j["points_mm"].is_null()) {
+        require(j["distance_m"].is_null() && j["angles_deg"].is_null(),
+                "points_mm replaces distance_m and angles_deg");
+        for(auto& coord:j["points_mm"].array_items()) {
+            p.probes.push_back("p"+std::to_string(p.points.size()));
+            p.points.push_back(mm(coord));
+        }
+    }
     if(!p.probes.empty()) p.angles.resize(p.probes.size());
     if(p.angles.empty()) p.angles.push_back({0,0});
     require(p.hz.size()*(p.angles.size()+p.nodes.size()+p.drivers.size()+p.ducts.size()+p.outlets.size())<=500000,
@@ -158,7 +166,7 @@ void frequencies(Project& p,const J& j) {
     }
 }
 
-void variables(Project& p,const J& input) {
+void variables(Project& p,const J& input,bool variations) {
     for(auto& [path,bounds]:input["goal"]["vary"].object_items()) {
         double lo=bounds[0].number_value(),hi=bounds[1].number_value();
         auto a=path.find('.'), b=path.find('.',a+1);
@@ -179,6 +187,9 @@ void variables(Project& p,const J& input) {
             if(key=="end_cm2") k.apply=[i](Model& m,double x){m.ducts[i].end_area=x*.0001;};
         } else if(group=="drivers") {
             int i=index(p.drivers,id);
+            if(variations && key=="bl_Tm" && lo>0) k.apply=[i](Model& m,double x){m.drivers[i].bl=x;};
+            if(variations && key=="re_ohm") k.apply=[i](Model& m,double x){m.drivers[i].re=x;};
+            if(variations && key=="le_mH") k.apply=[i](Model& m,double x){m.drivers[i].le=.001*x;};
             if(key=="mmd_g") k.apply=[i](Model& m,double x){m.drivers[i].mass=x*.001;};
             if(key=="cms_mm_N") k.apply=[i](Model& m,double x){m.drivers[i].compliance=x*.001;};
             if(key=="rms_Ns_m") k.apply=[i](Model& m,double x){m.drivers[i].damping=x;};
@@ -221,7 +232,7 @@ J tuned(const J& input,const std::vector<Knob>& knobs,const std::vector<double>&
     return root;
 }
 
-Project compile(const J& j) {
+Project compile(const J& j,bool variations) {
     validate_structure(j);
     Project p;
     auto& m=p.model;
@@ -239,11 +250,13 @@ Project compile(const J& j) {
         x.area=get(d,"sd_cm2")*.0001; x.mass=get(d,"mmd_g")*.001;
         x.compliance=get(d,"cms_mm_N")*.001; x.damping=get(d,"rms_Ns_m"); x.bl=get(d,"bl_Tm");
         if(x.bl==0) {
-            for(auto k:{"re_ohm","le_mH","volts","delay_ms","filter","cutoff_hz","sos","fs_hz","max_v_rms","max_a_rms"})
+            for(auto k:{"re_ohm","le_mH","l2_mH","r2_ohm","volts","delay_ms","filter","cutoff_hz","sos","fs_hz","max_v_rms","max_a_rms"})
                 require(d[k].is_null(),id+": passive radiator cannot have "+k);
             x.re=1; x.le=0; x.drive.volts=0;
         } else {
             require(!d["re_ohm"].is_null(),id+": active driver requires re_ohm");
+            require(d["l2_mH"].is_null()==d["r2_ohm"].is_null(),id+": give both l2_mH and r2_ohm");
+            x.l2=.001*get(d,"l2_mH"); x.r2=get(d,"r2_ohm");
             x.re=get(d,"re_ohm"); x.le=.001*get(d,"le_mH");
             x.drive={get(d,"volts",2.83),get(d,"delay_ms")*.001,get(d,"cutoff_hz")};
             auto& f=d["filter"].string_value();
@@ -287,7 +300,12 @@ Project compile(const J& j) {
     for(auto& d:m.drivers) if(!d.drive.sos.empty())
         require(p.hz.back()<d.drive.fs/2,"sweep reaches or exceeds Nyquist");
     surface(p,j["bem"]);
-    variables(p,j);
+    if(!p.points.empty()) {
+        if(p.mesh) bem::validate_exterior(*p.mesh,p.points);
+        else for(auto& pt:p.points) for(auto& o:m.outlets)
+            require(pt[2]>o.z,"piston points_mm must be in front of every baffle plane");
+    }
+    variables(p,j,variations);
     if(!p.mesh && p.external.empty()) {
         for(auto angle:p.angles) if(std::abs(angle[0])>90 && std::abs(angle[1])<90) {
             p.warnings.push_back("Behind an infinite baffle pressure is zero. Use bem for a rear response.");

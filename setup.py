@@ -21,13 +21,14 @@ class EmbedExamples(build_ext):
                         str(Path(self.build_temp) / "examples.inc")], check=True)
         for ext in self.extensions:
             ext.include_dirs.append(self.build_temp)
-            ext.depends.append(str(Path(self.build_temp) / "examples.inc"))
+            ext.depends.extend(str(Path(self.build_temp) / f) for f in ("examples.inc", "jobs.inc"))
         super().build_extensions()
 
 
 sources = ["src/" + s + ".cpp" for s in
-           ("bindings", "api", "study", "project", "schema", "optimize", "network", "bem")]
-setup(name="acusim", version="0.1.0", python_requires=">=3.10",
+           ("bindings", "api", "study", "project", "schema", "optimize", "network", "bem", "polar", "crossover", "analysis", "space")]
+setup(name="acusim", version="0.2.0", python_requires=">=3.10",
+      extras_require={"fit": ["scipy>=1.9", "numpy>=1.23"]},
       license_files=["vendor/json11/LICENSE.txt"],
       description="Small-signal loudspeaker network and radiation simulator",
       packages=["acusim"], package_dir={"": "python"},

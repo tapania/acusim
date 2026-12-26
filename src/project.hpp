@@ -29,6 +29,7 @@ struct Project {
     std::vector<Knob> knobs;
     std::optional<bem::Mesh> mesh;
     std::vector<string> warnings,probes;
+    std::vector<bem::Vec3> points;
     std::vector<Radiation> external;
     double external_litres=0;
     size_t band_begin=0,band_end=0;
@@ -36,10 +37,16 @@ struct Project {
     int budget=128, seed=0, threads=1;
 };
 
+J impulse(const J& input);
+J room(const J& input);
+J polar(const J& input);
+J crossover(const J& input);
+J analyze(const J& input);
+J tolerance(const J& input);
 J schema();
 void validate_structure(const J&);
 J parse(const string& raw);
-Project compile(const J& input);
+Project compile(const J& input,bool variations=false);
 J tuned(const J& input,const std::vector<Knob>& knobs,const std::vector<double>& values);
 J run(const string& action,const J& input,bool summary=false);
 string execute(const string& action,const string& raw,bool summary=false,bool csv=false);

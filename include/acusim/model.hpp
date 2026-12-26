@@ -25,6 +25,7 @@ struct Driver {
     double area=0.008, mass=0.012, compliance=0.0008, damping=1.1; // dry mass
     double re=5.8, le=0.0004, bl=6.5; // bl=0 for passive radiator
     Drive drive{};
+    double l2=0, r2=0; // optional additional shunted inductance (H, ohm)
 };
 struct Outlet {
     int node=0;

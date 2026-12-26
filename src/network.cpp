@@ -42,6 +42,8 @@ void validate_model(const Model& m) {
         if (!node(d.front) || !node(d.back) || d.front == d.back || !positive(d.area) ||
             !positive(d.mass) || !positive(d.compliance) || !nonnegative(d.damping) ||
             !nonnegative(d.bl) || (d.bl != 0 && !positive(d.re)) || !nonnegative(d.le) ||
+            !nonnegative(d.l2) || !nonnegative(d.r2) ||
+            ((d.l2==0)!=(d.r2==0)) || (d.bl==0 && d.l2!=0) ||
             !std::isfinite(d.drive.volts) || !std::isfinite(d.drive.delay) ||
             (d.drive.filter != Filter::none && !positive(d.drive.cutoff)))
             throw std::invalid_argument("invalid driver, filter or endpoints");
@@ -239,6 +241,7 @@ struct Network::Impl {
                 throw std::invalid_argument("frequency must be below Nyquist");
             t.zm = d.damping + s*d.mass + 1./(s*d.compliance);
             t.ze = d.bl == 0 ? C(1.) : d.re + s*d.le;
+            if (d.l2>0) t.ze += d.r2*(s*d.l2)/(d.r2+s*d.l2);
             t.volts = d.bl == 0 ? C{} : physics::voltage(d.drive, hz);
         }
         for (std::size_t i = 0; i < ducts.size(); ++i)

@@ -69,3 +69,19 @@ PYTHONPATH=python python -m acusim.compare build/lumi/trial.acusim.json measurem
 ```
 
 The JSON result retains absolute error, mean offset, error after removing the offset and each residual. See the [design contract](../../docs/design.md#measurement-comparison). The main diagnostics use the native 146 frequencies. Use `verification.json` and `*.bass.csv` for the denser bass maxima.
+
+## Driver spread and gain adjustment
+
+The [driver study](drivers.py) consumes the full Trial A input from `verify.py`. It also exports a predicted FRD trace and two one-volt ZMA traces with muted companion motors. Keep them separate from measurements of a prototype.
+
+```sh
+PYTHONPATH=python python studies/lumi/drivers.py build/lumi/trial.acusim.json build/driver-study
+```
+
+We tested 256 independent Latin-hypercube combinations using a fixed seed of 479. Each driver varied by ±10% compliance and ±5% dry mass, force factor and DC resistance. These deliberately broad independent ranges serve as sensitivity probes. The result does not estimate manufacturing yield or model mechanical changes to the rod frame.
+
+With fixed gains the 30–1,000 Hz on-axis peak-to-peak span ranged from 0.74 to 2.59 dB. Its median was 1.32 dB. The central 90% interval was widest at 660 Hz, about 1.50 dB wide. Single-parameter endpoint checks found about 0.98 dB difference from the woofer force-factor range at 150 Hz and 0.95 dB from the Split force-factor range at 980 Hz.
+
+For each simulated pair we varied the two gains within ±2 dB using 128 candidates. We fitted the even-indexed frequencies, then used the augmented equations on the odd-indexed ones. Against the 82 dB target, median held-out RMS error fell from 0.327 to 0.150 dB. It decreased in 252 cases, stayed unchanged in one and increased by at most 0.003 dB in three. The tested gains are specific to their hypothetical units. For a physical pair, check level and delay per channel first. Recheck on independent sweeps before adding narrow filters. The held-out frequency data share the underlying model and provide no experimental validation.
+
+The [Lumi polar comparison](../../docs/polar.md) explains why a 1 m rear microphone near the crossover should be compared with the 1 m prediction. The far-field front-to-back value differs by about 5 dB at 220 Hz.

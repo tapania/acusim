@@ -30,6 +30,11 @@ Basis inspect(const Mesh&);
 Basis solve(const Mesh&, double hz, const std::vector<Vec3>& directions,
             double distance_m = 1., double rho = 1.204, double c = 343.);
 
+// Full finite-distance layer potentials. Points must be strictly exterior.
+void validate_exterior(const Mesh&,const std::vector<Vec3>& points_m);
+Basis solve_points(const Mesh&,double hz,const std::vector<Vec3>& points_m,
+                   double rho=1.204,double c=343.);
+
 // Centered box, outward +z front has one rectangular radiator, 2..13 subdivisions.
 Mesh box(Vec3 size_m, int subdivisions = 4);
 }

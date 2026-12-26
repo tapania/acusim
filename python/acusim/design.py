@@ -3,7 +3,7 @@
 import math
 import re
 
-__all__ = ["ts_driver", "piston_mass_g", "add_line", "cabinet_mesh", "add_cabinet"]
+__all__ = ["ts_driver", "piston_mass_g", "add_line", "cabinet_mesh", "add_cabinet", "probe_plane"]
 
 
 def _check(ok, message):
@@ -149,3 +149,20 @@ def add_cabinet(project, size_mm, cells, patches):
     _check(set(patches) <= set(project["nodes"]), "each patch must name a project node")
     mesh, outlets = _cabinet(size_mm, cells, patches)
     project.update(bem=mesh, outlets=outlets)
+
+
+def probe_plane(origin_mm, u_mm, v_mm, shape=(13, 9)):
+    """Generate an affine microphone grid in mm. u varies fastest, edges included."""
+    _check(len(shape) == 2 and all(type(n) is int and n >= 2 for n in shape),
+           "shape needs two integer counts of at least two")
+    nx, ny = shape
+    _check(nx*ny <= 720, "grid exceeds 720 probes")
+    for p in (origin_mm, u_mm, v_mm):
+        _check(len(p) == 3, "use xyz triples in mm")
+        for value in p:
+            _number(value, -1e9)
+    _check(any(u_mm[i]*v_mm[j] != u_mm[j]*v_mm[i] for i, j in ((0, 1), (0, 2), (1, 2))),
+           "grid needs two independent edge vectors")
+    return [[_number(o + x*u/(nx-1) + y*v/(ny-1), -1e9)
+             for o, u, v in zip(origin_mm, u_mm, v_mm)]
+            for y in range(ny) for x in range(nx)]

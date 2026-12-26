@@ -301,12 +301,36 @@ Basis inspect(const Mesh& mesh) {
     return out;
 }
 
-Basis solve(const Mesh& mesh,double hz,const std::vector<Vec3>& directions,double distance_m,double rho,double c) {
+namespace {
+// An exterior point has zero oriented solid angle over each closed body.
+// Test coplanar faces separately, including edges and vertices.
+void exterior(const std::vector<Panel>& panels,const std::vector<Vec3>& points) {
+    require(points.size()<=65536,"too many BEM points");
+    for(auto x:points) {
+        double angle=0;
+        for(auto& p:panels) {
+            Vec3 a=p.vertex[0]-x,b=p.vertex[1]-x,c=p.vertex[2]-x;
+            double h=dot(x-p.center,p.normal);
+            if(std::abs(h)<1e-10*p.edge) {
+                double eps=-1e-10*p.edge*p.edge;
+                require(dot(cross(a,b),p.normal)<eps || dot(cross(b,c),p.normal)<eps ||
+                        dot(cross(c,a),p.normal)<eps,"point on BEM surface");
+                continue;
+            }
+            double ra=length(a),rb=length(b),rc=length(c);
+            angle+=2*std::atan2(2*p.area*h,ra*rb*rc+dot(a,b)*rc+dot(b,c)*ra+dot(c,a)*rb);
+        }
+        require(std::abs(angle)<1e-4,"BEM pressure point must be exterior");
+    }
+}
+Basis calculate(const Mesh& mesh,double hz,const std::vector<Vec3>& directions,double distance_m,
+                double rho,double c,bool points) {
     require(positive(hz) && positive(distance_m) && positive(rho) && positive(c),"BEM frequency, distance, density and speed must be positive");
     require(directions.size()<=65536,"BEM supports at most 65536 directions");
-    for (const auto& v : directions) require(positive(length(v)),"BEM probe direction must be finite and nonzero");
+    if (!points) for (const auto& v : directions) require(positive(length(v)),"BEM probe direction must be finite and nonzero");
     Basis out;
     const auto p=panels(mesh,out);
+    if(points) exterior(p,directions);
     int n=static_cast<int>(p.size()), s=out.sources;
     const double k=2*pi*hz/c;
     const C force=j*(2*pi*hz*rho);
@@ -322,8 +346,16 @@ Basis solve(const Mesh& mesh,double hz,const std::vector<Vec3>& directions,doubl
     out.pressure.resize(s*directions.size());
     const C phase=std::exp(-j*(k*distance_m))/(4*pi*distance_m);
     for (size_t d=0;d<directions.size();++d) {
-        Vec3 u=directions[d]*(1./length(directions[d]));
         C* y=out.pressure.data()+s*d;
+        if(points) {
+            for(int i=0;i<n;++i) {
+                const auto l=kernels(directions[d],p[i],k,false);
+                if(p[i].source>=0) y[p[i].source]+=l.single*(force/(4*pi));
+                for(int t=0;t<s;++t) y[t]+=l.dual*solution[i*s+t]/(4*pi);
+            }
+            continue;
+        }
+        Vec3 u=directions[d]*(1./length(directions[d]));
         for (int i=0;i<n;++i) {
             C g{};
             for (int t=0;t<6;++t) g+=std::exp(j*(k*dot(p[i].quad[t],u)))*(t<3 ? w0 : w1);
@@ -337,5 +369,16 @@ Basis solve(const Mesh& mesh,double hz,const std::vector<Vec3>& directions,doubl
         for (C z : *values) if (!std::isfinite(z.real()) || !std::isfinite(z.imag()))
             throw std::runtime_error("nonfinite BEM result");
     return out;
+}
+}
+void validate_exterior(const Mesh& mesh,const std::vector<Vec3>& points) {
+    Basis info;
+    exterior(panels(mesh,info),points);
+}
+Basis solve(const Mesh& mesh,double hz,const std::vector<Vec3>& dirs,double distance_m,double rho,double c) {
+    return calculate(mesh,hz,dirs,distance_m,rho,c,false);
+}
+Basis solve_points(const Mesh& mesh,double hz,const std::vector<Vec3>& points,double rho,double c) {
+    return calculate(mesh,hz,points,1.,rho,c,true);
 }
 } // namespace acusim::bem

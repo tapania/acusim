@@ -1,6 +1,8 @@
 #pragma once
 #include "model.hpp"
 
+#include <algorithm>
+#include <stdexcept>
 #include <cmath>
 #include <cstddef>
 #include <numbers>
@@ -173,6 +175,43 @@ inline Complex far_field(const Outlet& outlet, double hz, Air air,
     const double b = k * std::sqrt(outlet.area*(nx*nx + ny*ny)/std::numbers::pi);
     const double path = distance_m - nx*outlet.x - ny*outlet.y - nz*outlet.z;
     return Complex{0, air.rho*hz/distance_m * detail::jinc(b)} * detail::phase(-k*path);
+}
+
+// Finite circular piston Rayleigh integral, Pa per m^3/s. Integrate concentric
+// rings about the probe projection. The full disk portion is analytic and
+// partial rings use a sin^2 substitution to smooth both tangencies.
+inline Complex point_field(const Outlet& o,double hz,Air air,const std::array<double,3>& p) {
+    constexpr double pi=std::numbers::pi;
+    const double z=p[2]-o.z, d=std::hypot(p[0]-o.x,p[1]-o.y);
+    if(!(z>0 && o.area>0 && air.c>0 && air.rho>0 && hz>0 && std::isfinite(z+d)))
+        throw std::invalid_argument("invalid piston point or frequency");
+    const double k=2*pi*hz/air.c, a=std::sqrt(o.area/pi);
+    const double lo=std::abs(a-d), width=2*std::min(a,d);
+    Complex result{};
+    if(d<a) {
+        const double diff=lo*lo/(std::hypot(z,lo)+z);
+        result=Complex{0,2*std::sin(.5*k*diff)}*detail::phase(-k*(z+.5*diff));
+    }
+    if(width>0) {
+        // Positive nodes and weights of Gauss-Legendre order 16.
+        constexpr double nodes[]={.09501250983763744,.2816035507792589,.4580167776572274,
+            .6178762444026438,.755404408355003,.8656312023878318,.9445750230732326,.9894009349916499};
+        constexpr double weights[]={.1894506104550685,.1826034150449236,.1691565193950025,
+            .1495959888165767,.1246289712555339,.0951585116824928,.0622535239386479,.0271524594117541};
+        if(!(k*width<2048)) throw std::invalid_argument("piston point exceeds quadrature range");
+        int count=2+int(k*width/4);
+        double h=pi/(4*count);
+        Complex integral{};
+        for(int i=0;i<count;++i) for(int n=0;n<8;++n) for(int sign:{-1,1}) {
+            double theta=h*(2*i+1+sign*nodes[n]);
+            double s=std::sin(theta), c=std::cos(theta);
+            double r=lo+width*s*s, length=std::hypot(r,z);
+            double angle=std::acos(std::clamp(((r-a)*(r+a)+d*d)/(2*r*d),-1.,1.));
+            integral+=detail::phase(-k*length)*(weights[n]*angle*r/length*s*c);
+        }
+        result+=Complex{0,2*h*k*width/pi}*integral;
+    }
+    return result*(air.rho*air.c/o.area);
 }
 
 // Signed RMS gain, delay and analog Butterworth 2 / Linkwitz-Riley 4.

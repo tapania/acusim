@@ -14,6 +14,43 @@ build/acusim optimize @cardioid --best | build/acusim simulate - --csv > array.c
 
 On a finer 768-triangle mesh, the selected settings produced **14.2–15.5 dB front-to-back difference** at seven new frequencies between 98 and 203 Hz. The largest change in that difference from the 192-triangle grid was 0.105 dB. The side response gets louder relative to the front at higher frequencies. This is a linear simulation of hypothetical drivers. [Reproduce the experiment and see its limits](docs/results.md).
 
+## Agent workflows in 0.2
+
+Run `build/acusim catalog` to discover nine complete job inputs. Each `job` prints editable JSON. Jobs and designs can be piped through stdin. Use `ac.catalog()` and `ac.job(name)` in Python.
+
+```sh
+make -j4 all python
+export PYTHONPATH="$PWD/python"
+build/acusim job box | python -m acusim.box - --design-only | build/acusim analyze -
+build/acusim job parts | build/acusim crossover - > build/selected.json
+build/acusim job room | build/acusim room - > build/seats.json
+```
+
+| Goal | Starter job | Command or module |
+|---|---|---|
+| Size a sealed or vented cabinet and cut panels | `box` | [python -m acusim.box](docs/box.md) |
+| Locate passband edges, phase, delay and limiting component | `analyze` | [analyze](docs/analysis.md) |
+| Check passive networks, source impedance and component dissipation | `crossover` | [crossover](docs/crossover.md) |
+| Select discrete passive values under electrical and acoustic limits | `parts` | [crossover](docs/crossover.md) |
+| Evaluate listening window, horizontal and vertical coverage, power and room estimate | `polar` | [polar](docs/polar.md) |
+| Map pressure at finite xyz coordinates | `field` | [simulate](docs/space.md) |
+| Compare seats, wall reflections, room modes and decay estimates | `room` | [room](docs/space.md) |
+| Inspect band-limited impulse and step response | `impulse` | [impulse](docs/space.md) |
+| Rank parameter sensitivity and replay a worst case | `tolerance` | [tolerance](docs/analysis.md) |
+
+Use [python -m acusim.measure](docs/measure.md) to read and write FRD/ZMA files, compare a microphone sweep, or fit a driver from two complex impedance sweeps. See [the feature study](docs/workflows.md) for the numerical checks, source tools, assumptions and comparison timings.
+
+```python
+import acusim as ac
+choice = ac.crossover(ac.job("parts"))
+if choice["summary"]["feasible"]:
+    circuit = choice["search"]["job"]
+    model = circuit.pop("design")
+    polar = ac.polar(model, crossover=circuit)
+    print(choice["search"]["values"], choice["summary"]["min_ohm"])
+    print(polar["samples"][0]["listening_window_db"])
+```
+
 ## Lumi VII
 
 [Reproduce a two-way active floorstander](studies/lumi/README.md) with a vented bass chamber, a resistive slotted head, coupled acoustic loads and two 48 kHz biquad cascades. The included 24-frequency refinement check runs offline. The full study uses the original design archive.
@@ -36,7 +73,7 @@ make -j4 bench      # kernel, network, search and exterior benchmarks
 python -m pip install .  # install the Python package into the active environment
 ```
 
-No third-party numerical library or runtime Python dependency is required. The JSON reader is a [vendored, modified json11](vendor/json11/README.md) with its [MIT notice](vendor/json11/LICENSE.txt). The numerical implementation is independent.
+The C++ solver and normal Python bindings have no third-party numerical dependencies. Driver fitting and selected studies use NumPy and SciPy. Install the optional dependencies with `python -m pip install '.[fit]'`. The JSON reader is a [vendored, modified json11](vendor/json11/README.md) with its [MIT notice](vendor/json11/LICENSE.txt). The numerical implementation is independent.
 
 ## Agent workflow
 
@@ -90,6 +127,6 @@ Use `ac.examples()`, `ac.schema()` and `ac.validate(design)` for discovery. All 
 2. Add [exterior BEM](docs/bem.md) when diffraction, rear radiation or mutual loading matters. Acusim solves one source basis per frequency and feeds the complex pressure loads back into the acoustic network.
 3. Recheck on a denser frequency grid and finer mesh. Inspect motion, port speed and power outside the target band. Confirm with measurements before committing to tooling.
 
-The first release models linear pistons, uniform chambers and 1D duct propagation. It lacks interior acoustic FEM, structural cone or cabinet modes, arbitrary passive electrical circuits, turbulent flow, thermal compression and manufacturing geometry checks. Exterior BEM is experimental and can show spurious interior resonances. The project is suitable for screening and hypothesis testing. It has no measurement validation or head-to-head AKABAK benchmark.
+The model uses linear pistons, uniform chambers and 1D duct propagation. Interior acoustic FEM, structural cone or cabinet modes, turbulent flow, thermal compression and detailed assembly checks remain outside its scope. Exterior BEM is experimental and can show spurious interior resonances. The project is suitable for screening and hypothesis testing. It has no measurement validation or head-to-head AKABAK benchmark.
 
 [Design format](docs/design.md) · [Physics](docs/physics.md) · [Network solver](docs/network.md) · [Exterior solver](docs/bem.md) · [Benchmarks](docs/results.md) · [Agent instructions](AGENTS.md)

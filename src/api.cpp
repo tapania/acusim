@@ -8,6 +8,21 @@ namespace {
 const std::map<string,string> examples{
 #include "examples.inc"
 };
+const std::map<string,string> jobs{
+#include "jobs.inc"
+};
+Obj catalog() {
+    Obj entries;
+    for(auto& [key,v]:jobs) {
+        string action=key=="parts"?"crossover":key=="field"?"simulate":key;
+        string run=action=="box"?"python -m acusim.box -":"acusim "+action+" -";
+        string doc=action=="simulate"?"space":action=="analyze" || action=="tolerance"?"analysis":
+                   action=="room" || action=="impulse"?"space":action;
+        entries[key]=Obj{{"run","acusim job "+key+" | "+run},{"docs","docs/"+doc+".md"}};
+    }
+    return {{"jobs",entries},{"core",List{"list","example","schema","validate","simulate","diagnose","reference","optimize"}},
+            {"python_modules",List{"acusim.box","acusim.measure","acusim.compare"}}};
+}
 string table(const J& result) {
     std::ostringstream s;
     s<<std::setprecision(15);
@@ -49,6 +64,12 @@ string execute(const string& action,const string& raw,bool summary,bool csv) {
         throw std::invalid_argument("--csv requires a full simulate or reference");
     if(summary && action!="simulate" && action!="reference")
         throw std::invalid_argument("--summary needs simulate or reference");
+    if(action=="catalog") return J(catalog()).dump();
+    if(action=="job") {
+        auto it=jobs.find(raw);
+        if(it==jobs.end()) throw std::invalid_argument("unknown job, use catalog");
+        return it->second;
+    }
     if(action=="schema") return schema().dump();
     if(action=="list") {
         Obj names;
@@ -60,6 +81,12 @@ string execute(const string& action,const string& raw,bool summary,bool csv) {
         if(it==examples.end()) throw std::invalid_argument("unknown example, use list");
         return it->second;
     }
+    if(action=="analyze") return analyze(parse(raw)).dump();
+    if(action=="tolerance") return tolerance(parse(raw)).dump();
+    if(action=="impulse") return impulse(parse(raw)).dump();
+    if(action=="room") return room(parse(raw)).dump();
+    if(action=="crossover") return crossover(parse(raw)).dump();
+    if(action=="polar") return polar(parse(raw)).dump();
     if(action!="validate" && action!="diagnose" && action!="simulate" && action!="reference" && action!="optimize")
         throw std::invalid_argument("unknown command "+action);
     auto output=run(action,parse(raw),summary);

@@ -36,6 +36,7 @@ Each named driver injects volume flow at `front` and withdraws it at `back` for 
 | `bl_Tm` | T m | Force factor, zero selects a passive radiator |
 | `re_ohm` | Ω | Coil resistance, required when active |
 | `le_mH` | mH | Series inductance, default 0 |
+| `l2_mH`, `r2_ohm` | mH, Ω | Optional [LR-2 shunted inductance](analysis.md#electrical-load-and-attainable-spl), both positive |
 | `volts` | V RMS | Signed source before filters, default 2.83 |
 | `delay_ms` | ms | Nonnegative delay, default 0 |
 | `filter` | | `none`, `lowpass2`, `highpass2`, `lowpass4` or `highpass4` |
@@ -59,6 +60,7 @@ Each key in `outlets` names an existing node. Give it `area_cm2` and optional `x
 - `air` optionally sets `rho` in kg/m³ and `c` in m/s. Defaults are 1.204 and 343.
 - Use strictly increasing positive `hz` samples or `sweep` with `start_hz`, `stop_hz` and `points`. The default sweep is 121 log-spaced points from 20 to 500 Hz inclusive. An explicit grid may contain one frequency.
 - `angles_deg` is a list of [azimuth, elevation] pairs. The default is [[0,0]]. Azimuth rotates from +z toward +x. Elevation goes toward +y. Use [180,0] for rear. `distance_m` defaults to 1. Pressure is extrapolated from the far field.
+- `points_mm` replaces `angles_deg` and `distance_m` with 1–720 xyz positions. See [finite field calculations](space.md) for the exterior and baffle restrictions.
 - `threads` defaults to 1, maximum 32. It affects independent radiation frequencies and search batches. Start with one for short sweeps. Large meshes allocate dense complex matrices for each concurrent frequency.
 - The grid limits are 16,384 frequencies and 720 angles. Large outputs are capped at 500,000 frequency × (components + nodes + angles) entries. The cached acoustic basis is capped at eight million complex coefficients. Split large sweeps.
 
@@ -75,7 +77,7 @@ Each key in `outlets` names an existing node. Give it `area_cm2` and optional `x
 }
 ```
 
-Use one sample per explicit top-level `hz` in exactly the same order. For n sources and m named probes, `z` and `h` are row-major lists of n×n and m×n complex pairs in Pa per (m³/s). With U directed from the network into the imported domain, source pressures are ZU and probe pressures are HU. The augmented solver includes the full pressure feedback, including cross terms. No extra piston correction, distance scaling or propagation is applied. Every outlet appears once in `sources`. Rows of H and optional `angle_offsets_db` follow `probes`. Supply simple unique probe IDs. Omit `sweep`, `bem`, `angles_deg`, `distance_m` and outlet coordinates. Optional `volume_l` adds any air volume that is absent from the explicit network.
+Use one sample per explicit top-level `hz` in exactly the same order. For n sources and m named probes, `z` and `h` are row-major lists of n×n and m×n complex pairs in Pa per (m³/s). With U directed from the network into the imported domain, source pressures are ZU and probe pressures are HU. The augmented solver includes the full pressure feedback, including cross terms. No extra piston correction, distance scaling or propagation is applied. Every outlet appears once in `sources`. Rows of H and optional `angle_offsets_db` follow `probes`. Supply simple unique probe IDs. Omit `sweep`, `bem`, `angles_deg`, `distance_m`, `points_mm` and outlet coordinates. Optional `volume_l` adds any air volume that is absent from the explicit network.
 
 The importer checks dimensions and indexing. Check passivity, sign, units, discretization error and the domain represented by the matrix at its source. Regenerate matrices if geometry, material, air, frequency or observation points change. Vary only components that are independent of this frozen domain. See [Lumi VII](../studies/lumi/README.md) for a six-terminal example.
 
@@ -120,7 +122,7 @@ The primary objective minimizes the largest positive fractional excess over any 
 
 ## Read the result
 
-Every complex number is [real, imaginary] using RMS phasors and exp(+jωt). `simulate` returns metadata, warnings, a summary and one row per frequency in `samples`. `--summary` omits rows. The CSV has one row per frequency and angle. For null pressure a −300 dB floor keeps metrics finite.
+Every complex number is [real, imaginary] using RMS phasors and exp(+jωt). `simulate` returns metadata, warnings, a summary and one row per frequency in `samples`. `--summary` omits rows. The CSV has one row per frequency and observation direction or named probe. For null pressure a −300 dB floor keeps metrics finite.
 
 | Field in a sample | Meaning |
 |---|---|

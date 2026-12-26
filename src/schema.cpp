@@ -26,6 +26,7 @@ J one(List options) { return Obj{{"type","string"},{"enum",options}}; }
 J make_schema() {
     auto signed_num=num(-1e9);
     auto driver=object({
+        {"l2_mH",num()},{"r2_ohm",num()},
         {"fs_hz",num()},{"sos",arr(arr(signed_num,6,6),1,64)},
         {"max_v_rms",num()},{"max_a_rms",num()},{"xmax_mm",num()},{"front",text()},{"back",text()},{"sd_cm2",num()},{"mmd_g",num()},
         {"cms_mm_N",num()},{"rms_Ns_m",num(0)},{"re_ohm",num()},{"le_mH",num(0)},
@@ -65,6 +66,7 @@ J make_schema() {
         {"air",object({{"rho",num()},{"c",num()}})},{"distance_m",num()},
         {"sweep",object({{"start_hz",num()},{"stop_hz",num()},{"points",integer(2,16384)}},
                       {"start_hz","stop_hz","points"})},
+        {"points_mm",arr(arr(signed_num,3,3),1,720)},
         {"hz",arr(num(),1,16384)},{"angles_deg",arr(arr(num(-180,180),2,2),1,720)},
         {"goal",goal},{"boundary",boundary},{"bem",surface},{"threads",integer(1,32)}
     },{"nodes","drivers","outlets"}).object_items();

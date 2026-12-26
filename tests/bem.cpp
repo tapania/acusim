@@ -47,12 +47,31 @@ int main() {
         }
     }
 
+    // Independent finite range pulsating sphere solution at two radii.
+    const std::vector<Vec3> xyz={{0,0,.18},{.2,0,.15},{-.31,.11,.08}};
+    for(double ka:{.3,1.5,2.4}) {
+        auto body=sphere(6,radius);
+        auto near=solve_points(body,ka*c/(2*pi*radius),xyz);
+        C z=rho*c*j*ka/(1.+j*ka);
+        for(size_t k=0;k<xyz.size();++k) {
+            double r=std::hypot(xyz[k][0],xyz[k][1],xyz[k][2]);
+            C exact=z*radius/r*std::exp(-j*(ka*(r/radius-1)));
+            check(std::abs(near.pressure[k]/exact-1.)<.035,"finite pulsating sphere");
+        }
+    }
+
     auto box1=box({.4,.2,.3},4), box2=box1;
     for (auto& face : box2.faces) {
         double x=0;
         for (int i : face.vertices) x+=box2.vertices[i][0];
         if (x>0 && face.source==0) face.source=1;
     }
+    reject([&]{solve_points(box1,100,{{0,0,0}});});
+    reject([&]{solve_points(box1,100,{{0,0,.15}});});
+    reject([&]{solve_points(box1,100,{{.2,.1,.15}});});
+    auto finite=solve_points(box1,400,{{0,0,1000}});
+    auto distant=solve(box1,400,{{0,0,1}},1000);
+    check(std::abs(finite.pressure[0]/distant.pressure[0]-1.)<.001,"finite vs far");
     auto one=solve(box1,400,dirs), two=solve(box2,400,dirs);
     check(two.sources==2 && two.area.size()==2 && two.pressure.size()==8,"wrong basis size");
     for (auto a : two.area) check(std::abs(a-.01)<1.e-12,"wrong area");

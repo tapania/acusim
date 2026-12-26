@@ -7,6 +7,9 @@
 #include <cmath>
 
 namespace acusim {
+J detail(const Project&,const Model&,const Sample&,const Radiation&,double,double,
+         const std::vector<Complex>* applied=nullptr);
+double air_litres(const Project&,const Model&);
 struct Study {
     const Project& p;
     std::vector<Radiation> generated;
@@ -17,6 +20,7 @@ struct Study {
     Obj metadata;
     explicit Study(const Project& p);
 };
+std::vector<std::vector<Complex>> crossover_flows(const Study&,const J&);
 struct Score {
     double litres=0, squared=0, violation=0, peak_mm=0, speed=0, watts=0, low=1e9, high=-1e9;
     int pivoted=0, count=0, scored=0;
@@ -40,7 +44,7 @@ struct Trial {
     explicit Trial(const Model& m):model(m),net(m){}
     void set(const Project& p,const std::vector<double>& x);
     Score evaluate(const Study& study, const Score* cutoff=nullptr, List* rows=nullptr,bool reference=false,
-                   Diagnostics* feedback=nullptr);
+                   Diagnostics* feedback=nullptr,double* response=nullptr);
 };
 J optimize(const Study&,const J&,bool accelerate=true);
 template<class F> void parallel(int threads,int count,F f) {

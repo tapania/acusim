@@ -18,7 +18,9 @@ Complex probe(const Radiation& r,const Sample& s,size_t a) {
     for(size_t i=0;i<s.flow.size();++i) sum+=r.field[a*s.flow.size()+i]*s.flow[i];
     return sum;
 }
-J detail(const Project& p,const Model& m,const Sample& s,const Radiation& r,double hz,double watts) {
+}
+J detail(const Project& p,const Model& m,const Sample& s,const Radiation& r,double hz,double watts,
+         const std::vector<Complex>* applied) {
     Obj nodes,drivers,ducts,outlets;
     List fields;
     for(size_t a=0;a<p.angles.size();++a) {
@@ -29,7 +31,7 @@ J detail(const Project& p,const Model& m,const Sample& s,const Radiation& r,doub
     for(size_t i=0;i<p.outlets.size();++i) outlets[p.outlets[i]]=phasor(s.flow[i]);
     for(size_t i=0;i<p.drivers.size();++i) {
         auto& d=m.drivers[i];
-        auto u=physics::voltage(d.drive,hz);
+        auto u=applied?applied->at(i):physics::voltage(d.drive,hz);
         Obj dr{{"velocity_m_s",phasor(s.velocity[i])},
                {"peak_mm",std::abs(s.velocity[i])*1000*std::numbers::sqrt2/(2*pi*hz)}};
         if(d.bl>0) {
@@ -49,7 +51,6 @@ J detail(const Project& p,const Model& m,const Sample& s,const Radiation& r,doub
     return Obj{{"hz",hz},{"fields",std::move(fields)},{"nodes_pa",std::move(nodes)},
                {"drivers",std::move(drivers)},{"outlets_m3_s",std::move(outlets)},
                {"ducts",std::move(ducts)},{"watts",watts}};
-}
 }
 Study::Study(const Project& design):p(design) {
     // Interleave extremes and midpoints. A partial nonnegative objective
@@ -78,7 +79,8 @@ Study::Study(const Project& design):p(design) {
         auto& r=generated[k];
         double f=p.hz[k];
         if(p.mesh) {
-            auto b=bem::solve(*p.mesh,f,dirs,p.distance,m.air.rho,m.air.c);
+            auto b=p.points.empty()?bem::solve(*p.mesh,f,dirs,p.distance,m.air.rho,m.air.c)
+                                     :bem::solve_points(*p.mesh,f,p.points,m.air.rho,m.air.c);
             if(size_t(b.sources)!=n) throw std::runtime_error("BEM outlet count mismatch");
             // Unit patch speed -> unit volume velocity, independently per column.
             for(auto* a:{&b.loading,&b.pressure})
@@ -93,8 +95,13 @@ Study::Study(const Project& design):p(design) {
             }
         } else {
             r.field.reserve(n*p.angles.size());
-            for(auto [az,el]:p.angles) for(auto& o:m.outlets)
-                r.field.push_back(physics::far_field(o,f,m.air,az,el,p.distance));
+            if(p.points.empty()) {
+                for(auto [az,el]:p.angles) for(auto& o:m.outlets)
+                    r.field.push_back(physics::far_field(o,f,m.air,az,el,p.distance));
+            } else {
+                for(auto& point:p.points) for(auto& o:m.outlets)
+                    r.field.push_back(physics::point_field(o,f,m.air,point));
+            }
         }
     });
 }
@@ -166,23 +173,28 @@ struct Diagnostics {
     }
 };
 
+double air_litres(const Project& p,const Model& model) {
+    double litres=p.external_litres;
+    for(auto& node:model.nodes) litres+=1000*node.volume;
+    for(auto& d:model.ducts) {
+        double a=d.area,b=d.end_area,mean=a;
+        if(d.shape==Shape::conical) mean=(a+b+std::sqrt(a*b))/3;
+        if(d.shape==Shape::exponential && a!=b)
+            mean=std::abs(a-b)<a*1e-8?(a+b)/2:(b-a)/std::log(b/a);
+        litres+=1000*d.length*mean;
+    }
+    return litres;
+}
+
 Score Trial::evaluate(const Study& study,const Score* cutoff,List* rows,bool reference,
-                      Diagnostics* feedback) {
+                      Diagnostics* feedback,double* response) {
     const Project& p=study.p;
     Score score;
     auto limit=[&](double value,double maximum) {
         if(!std::isfinite(value)) throw std::runtime_error("non-finite metric");
         if(maximum>0) score.violation=std::max(score.violation,value/maximum-1);
     };
-    score.litres=p.external_litres;
-    for(auto& node:model.nodes) score.litres+=1000*node.volume;
-    for(auto& d:model.ducts) {
-        double a=d.area,b=d.end_area,mean=a;
-        if(d.shape==Shape::conical) mean=(a+b+std::sqrt(a*b))/3;
-        if(d.shape==Shape::exponential && a!=b)
-            mean=std::abs(a-b)<a*1e-8?(a+b)/2:(b-a)/std::log(b/a);
-        score.litres+=1000*d.length*mean;
-    }
+    score.litres=air_litres(p,model);
     limit(score.litres,p.litres);
     for(size_t t=0;t<p.hz.size();++t) {
         const size_t k=(rows || feedback)?t:study.order[t];
@@ -194,9 +206,10 @@ Score Trial::evaluate(const Study& study,const Score* cutoff,List* rows,bool ref
             else net.solve(f,sample,reference);
             score.pivoted+=net.used_reference();
         }
+        if(response) response[k]=spl(probe(r,sample,0));
         if(k>=p.band_begin && k<p.band_end) {
             ++score.scored;
-            double level=spl(probe(r,sample,0));
+            double level=response?response[k]:spl(probe(r,sample,0));
             score.low=std::min(score.low,level);
             score.high=std::max(score.high,level);
             double contribution=0;
@@ -255,6 +268,11 @@ J run(const string& action,const J& input,bool summary) {
     auto p=compile(input);
     Obj answer{{"warnings",p.warnings},{"angles_deg",p.angles},{"distance_m",p.distance},
                {"radiation",p.mesh?"bem":"baffled_pistons"}};
+    if(!p.points.empty()) {
+        answer.erase("angles_deg"); answer.erase("distance_m");
+        answer["points_mm"]=input["points_mm"];
+        answer["probes"]=p.probes;
+    }
     if(!p.external.empty()) {
         answer.erase("angles_deg"); answer.erase("distance_m");
         answer["radiation"]="imported";

@@ -119,6 +119,26 @@ void field_and_filters() {
     Outlet o;
     auto p=far_field(o,a.c,a,0,0,2.);
     check(std::abs(p-Complex{0,a.rho*a.c/2}) < 1e-12, "on-axis field");
+    constexpr Complex j{0,1};
+    const double radius=std::sqrt(o.area/pi);
+    for(double f:{50.,400.,12000.}) for(double z:{.0001,.02,.4,10.}) {
+        double k=2*pi*f/a.c;
+        auto expected=a.rho*a.c/o.area*(std::exp(-j*k*z)-std::exp(-j*k*std::hypot(z,radius)));
+        check(std::abs(point_field(o,f,a,{0,0,z})/expected-1.)<1e-8,"exact finite axial pressure");
+    }
+    // Independent disk integration in radiator-centred coordinates.
+    for(double x:{.015,radius,.073,.12}) {
+        double f=1000,k=2*pi*f/a.c;
+        Complex expected{};
+        constexpr int nr=512, nt=256;
+        for(int i=0;i<nr;++i) for(int l=0;l<nt;++l) {
+            double r=radius*(i+.5)/nr, t=2*pi*l/nt;
+            double d=std::hypot(x-r*std::cos(t),r*std::sin(t),.042);
+            expected+=std::exp(-j*k*d)*r/d;
+        }
+        expected*=j*(a.rho*2*pi*f*radius/(nt*nr*o.area));
+        check(std::abs(point_field(o,f,a,{x,0,.042})/expected-1.)<3e-6,"off-axis point pressure");
+    }
     o.z=.25;
     check(std::abs(far_field(o,a.c,a,0,0,2.)-Complex{0,1}*p)<1e-12, "axial phase");
     check(far_field(o,a.c,a,180,0,2.) == Complex{}, "rigid baffle");

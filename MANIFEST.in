@@ -3,3 +3,5 @@ recursive-include src *.hpp
 recursive-include examples *.json
 recursive-include vendor *.hpp LICENSE.txt
 include scripts/embed.py
+include studies/crossover/two_way.json
+recursive-include studies/workflows *.json
