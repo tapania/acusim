@@ -3,11 +3,31 @@ from dataclasses import replace
 from importlib.util import find_spec
 from math import pi
 import unittest
+from pathlib import Path
+import struct
+import tempfile
 
 import acusim as ac
 
 
 class DuctTests(unittest.TestCase):
+    def test_workshop_export(self):
+        from acusim.studio.fabricate import check_stl
+        a,b,c,d=(0,0,0),(1,0,0),(0,1,0),(0,0,1)
+        faces=[(a,b,c),(b,a,d),(a,c,d),(c,b,d)]
+        with tempfile.TemporaryDirectory() as folder:
+            p=Path(folder)/"test.stl"
+            def write(triangles):
+                raw=struct.pack("<80sI",b"fixture",len(triangles))
+                for x,y,z in triangles:
+                    raw+=struct.pack("<12fH",0,0,0,*x,*y,*z,0)
+                p.write_bytes(raw)
+            write(faces)
+            check_stl(p)
+            write(faces[:-1])
+            with self.assertRaises(ValueError):
+                check_stl(p)
+
     def test_bad_ducts(self):
         for change in (dict(gap_mm=0),dict(sheet_Pa_s_m=-1),
                        dict(shape='conical',end_cm2=6),

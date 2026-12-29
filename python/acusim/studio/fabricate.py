@@ -1,5 +1,7 @@
 """Optional workshop exports for the straight-vent prototype. All lengths in mm."""
 import csv
+import struct
+from collections import Counter
 from math import sin,cos,pi,tan
 from pathlib import Path
 from .head import contour
@@ -35,6 +37,21 @@ def panel_layout(t):
             if min(w/2-abs(u),h/2-abs(v))<=diam/2:
                 raise ValueError("bore overhang")
     return parts
+
+
+def check_stl(filename):
+    """Check that the actual binary STL has paired, oppositely wound edges."""
+    data=Path(filename).read_bytes()
+    if len(data)<84 or len(data)!=84+50*struct.unpack_from('<I',data,80)[0]:
+        raise ValueError("invalid binary STL length")
+    edges=Counter()
+    for row in struct.iter_unpack('<12fH',data[84:]):
+        a,b,c=row[3:6],row[6:9],row[9:12]
+        if len({a,b,c})!=3:
+            raise ValueError("degenerate STL face")
+        edges.update([(a,b),(b,c),(c,a)])
+    if not edges or any(n!=1 or edges[b,a]!=1 for (a,b),n in edges.items()):
+        raise ValueError(f"unpaired or duplicate edge in {filename}")
 
 
 def workshop(out,t,ring,side,absorber):
@@ -83,9 +100,12 @@ def workshop(out,t,ring,side,absorber):
             raise ValueError("print envelope exceeded")
         exports[name]=dict(mm=dims,solid_cm3=round(body.Volume()/1000,3))
         cq.exporters.export(part,str(out/(name+'.stl')),tolerance=.04,angularTolerance=.06)
+        check_stl(out/(name+'.stl'))
 
     # Annular ring includes a flat 2 mm base. Seat front lip on the trial baffle.
-    p = [(r,2+z-20) for z,r in contour(**ring,n=20)[1:]]
+    # Collinear stations can produce a torn seam in a revolved STL.
+    count = 1 if ring['power']==1 else 20
+    p = [(r,2+z-20) for z,r in contour(**ring,n=count)[1:]]
     p += [(ring['radius']+2,ring['height']+2),(ring['radius']+2,0),(71,0)]
     save('guide-test',cq.Workplane('XZ').polyline(p).close().revolve(360,(0,0),(0,1)))
 
