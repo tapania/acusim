@@ -34,10 +34,20 @@ void validate_model(const Model& m) {
     for (auto& n : m.nodes)
         if (!nonnegative(n.volume) || !nonnegative(n.leakage))
             throw std::invalid_argument("invalid node volume or leakage");
-    for (auto& d : m.ducts)
+    for (auto& d : m.ducts) {
         if (!node(d.from) || !node(d.to) || d.from == d.to || !positive(d.area) ||
-            !positive(d.end_area) || !positive(d.length) || !nonnegative(d.loss))
+            !positive(d.end_area) || !positive(d.length) || !nonnegative(d.loss) || !nonnegative(d.sheet))
             throw std::invalid_argument("invalid duct or endpoints");
+        if (!nonnegative(d.gap) || (d.gap && d.shape!=Shape::cylinder))
+            throw std::invalid_argument("slit gap requires a uniform cross section");
+        double last=0;
+        if (d.loss_curve.size()==1) throw std::invalid_argument("loss curve needs two or more samples");
+        for (auto [hz,loss]:d.loss_curve) {
+            if (!positive(hz) || hz<=last || !nonnegative(loss))
+                throw std::invalid_argument("loss curve requires increasing positive Hz and nonnegative Np/m");
+            last=hz;
+        }
+    }
     for (auto& d : m.drivers) {
         if (!node(d.front) || !node(d.back) || d.front == d.back || !positive(d.area) ||
             !positive(d.mass) || !positive(d.compliance) || !nonnegative(d.damping) ||

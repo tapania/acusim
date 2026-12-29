@@ -12,6 +12,9 @@ struct Duct {
     int from=0, to=1;
     double length=0.1, area=0.01, end_area=0.01, loss=0; // Np/m
     Shape shape=Shape::cylinder;
+    double gap=0; // full slit height in m, area is total open area
+    double sheet=0; // upstream specific flow resistance in Pa s/m, per open area
+    std::vector<std::array<double,2>> loss_curve{}; // Hz, additional Np/m
 };
 enum class Filter { none, lowpass2, highpass2, lowpass4, highpass4 };
 struct Drive {

@@ -21,7 +21,7 @@ Obj catalog() {
         entries[key]=Obj{{"run","acusim job "+key+" | "+run},{"docs","docs/"+doc+".md"}};
     }
     return {{"jobs",entries},{"core",List{"list","example","schema","horn-mesh","validate","simulate","diagnose","reference","optimize"}},
-            {"python_modules",List{"acusim.box","acusim.measure","acusim.compare"}}};
+            {"python_modules",List{"acusim.box","acusim.measure","acusim.compare","acusim.studio"}}};
 }
 string table(const J& result) {
     std::ostringstream s;

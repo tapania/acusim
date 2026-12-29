@@ -13,6 +13,15 @@ build/acusim optimize @reflex --best | build/acusim diagnose -
 
 Build with GNU Make, a C++20 compiler, threads and Python 3.10+ with development headers. Use `python -m pip install .` for the package or `'.[fit]'` for measurement fitting.
 
+## Floorstanding speaker design
+
+[Run Pilari II](studies/pilari/README.md) · [Design search, calibration and measurements](docs/studio.md) · [Thermoviscous slit example](examples/slit.json)
+
+```sh
+# With the Python extension, NumPy and SciPy
+python -m acusim.studio design --head studies/pilari/head.csv --out build/pilari --screen
+```
+
 ## Choose a model
 
 | Task | Editable input | Implementation |

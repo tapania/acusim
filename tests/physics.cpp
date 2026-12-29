@@ -192,6 +192,19 @@ void field_and_filters() {
 }
 
 int main() {
+    Duct d{};
+    d.gap=.0006;
+    auto t=transfer(d,1e-5,{});
+    const double r=12*1.82e-5*d.length/(d.gap*d.gap*d.area);
+    check(std::abs(t.B.real()/r-1)<1e-9, "parallel plate Poiseuille resistance");
+    d.loss_curve={{{100,.05}},{{400,.45}}};
+    check(std::abs(attenuation(d,200)-.25)<1e-13,"log frequency interpolation");
+    check(attenuation(d,20)==.05 && attenuation(d,800)==.45,"curve clamping");
+    auto a=transfer(d,350,{});
+    d.sheet=100;
+    auto b=transfer(d,350,{});
+    check(std::abs(b.A*b.D-b.B*b.C-1.)<1e-10,"slit reciprocity");
+    check(std::abs((b.B-a.B)/a.D-100./d.area)<1e-8,"sheet in series");
     piston_test();
     duct_test();
     piston_pair();

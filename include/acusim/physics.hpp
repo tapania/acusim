@@ -106,11 +106,45 @@ inline void short_series(const T& v, T& s, T& d) {
 
 } // namespace detail
 
+inline double attenuation(const Duct& duct, double hz) {
+    auto& curve=duct.loss_curve;
+    if (curve.empty()) return duct.loss;
+    auto it=std::lower_bound(curve.begin(),curve.end(),hz,
+                             [](auto& row,double f){return row[0]<f;});
+    if (it==curve.begin()) return duct.loss+it->at(1);
+    if (it==curve.end()) return duct.loss+curve.back()[1];
+    auto [a,x]=*(it-1);
+    auto [b,y]=*it;
+    return duct.loss+std::lerp(x,y,std::log(hz/a)/std::log(b/a));
+}
+
+// Parallel isothermal, no-slip plates. Viscous and thermal boundary layers
+// affect both propagation and characteristic impedance. Full open slit area.
+inline Matrix slit(const Duct& d, double hz, Air air, double loss) {
+    constexpr double mu=1.82e-5, pr=.71, gamma=1.4;
+    const Complex s{0,2*std::numbers::pi*hz};
+    const Complex q=.5*d.gap*std::sqrt(s*air.rho/mu);
+    auto correction=[](Complex t) {
+        if (std::abs(t)<.01) return t*t*(1./3-t*t*(2./15-17.*t*t/315.));
+        return 1.-std::tanh(t)/t;
+    };
+    const Complex series=s*air.rho/(d.area*correction(q));
+    const Complex shunt=s*d.area*(gamma-(gamma-1)*correction(q*std::sqrt(pr)))/
+                        (air.rho*air.c*air.c);
+    const Complex k=std::sqrt(series*shunt), zc=series/k;
+    const auto u=(k+loss)*d.length;
+    if (u.real()>700) throw std::invalid_argument("excessive slit attenuation");
+    auto [ch,sh]=detail::propagation(u);
+    return {ch,sh*zc,sh/zc,ch};
+}
+
 // [p_in, U_in] = transfer * [p_out, U_out]. Both flows point downstream.
 // Webster equation with symmetric attenuation gamma = loss + i omega/c.
-inline Matrix transfer(const Duct& duct, double hz, Air air) {
+inline Matrix propagation_line(const Duct& duct, double hz, Air air) {
     const double z = air.rho * air.c;
-    const Complex g{duct.loss * duct.length, 2*std::numbers::pi*hz * duct.length / air.c};
+    const double loss=attenuation(duct,hz);
+    if (duct.gap) return slit(duct,hz,air,loss);
+    const Complex g{loss * duct.length, 2*std::numbers::pi*hz * duct.length / air.c};
     if (duct.shape == Shape::cylinder || duct.area == duct.end_area) {
         const auto [ch, sh] = detail::propagation(g);
         return {ch, sh * (z / duct.area), sh * (duct.area / z), ch};
@@ -119,7 +153,7 @@ inline Matrix transfer(const Duct& duct, double hz, Air air) {
     const double zmid = z / (ratio * duct.area);
     const bool cone = duct.shape == Shape::conical;
     const double flare = cone ? 0 : std::log(ratio);
-    if (duct.loss == 0) {
+    if (loss == 0) {
         // Keep real and imaginary channels separate on the lossless hot path.
         const double kL = g.imag(), v = flare*flare - kL*kL;
         double s, d, ch;
@@ -155,6 +189,16 @@ inline Matrix transfer(const Duct& duct, double hz, Air air) {
     }
     const Complex ch = s + v*d;
     return {ratio*(ch - flare*s), zmid*g*s, g*s/zmid, (ch + flare*s)/ratio};
+}
+
+inline Matrix transfer(const Duct& duct, double hz, Air air) {
+    auto t=propagation_line(duct,hz,air);
+    if (duct.sheet) {
+        const double r=duct.sheet/duct.area;
+        t.A+=r*t.C;
+        t.B+=r*t.D;
+    }
+    return t;
 }
 
 // Average pressure per volume velocity of a baffled circular piston.

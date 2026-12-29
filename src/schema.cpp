@@ -36,7 +36,8 @@ J make_schema() {
     },{"front","back","sd_cm2","mmd_g","cms_mm_N","rms_Ns_m","bl_Tm"});
     auto duct=object({
         {"from",text()},{"to",text()},{"length_mm",num()},{"area_cm2",num()},
-        {"end_cm2",num()},{"shape",one({"cylinder","conical","exponential"})},{"loss_Np_m",num(0)}
+        {"end_cm2",num()},{"shape",one({"cylinder","conical","exponential"})},{"loss_Np_m",num(0)},
+        {"sheet_Pa_s_m",num(0)},{"gap_mm",num(0.001)},{"loss_curve",arr(arr(num(0),2,2),2,512)}
     },{"from","to","length_mm","area_cm2"});
     auto outlet=object({{"area_cm2",num()},{"xyz_mm",arr(signed_num,3,3)}},{"area_cm2"});
     auto surface=object({

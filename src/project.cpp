@@ -183,6 +183,8 @@ void variables(Project& p,const J& input,bool variations) {
         } else if(group=="ducts") {
             int i=index(p.ducts,id);
             if(key=="length_mm") k.apply=[i](Model& m,double x){m.ducts[i].length=x*.001;};
+            if(key=="sheet_Pa_s_m") k.apply=[i](Model& m,double x){m.ducts[i].sheet=x;};
+            if(key=="gap_mm" && lo>=.001) k.apply=[i](Model& m,double x){m.ducts[i].gap=.001*x;};
             if(key=="loss_Np_m") k.apply=[i](Model& m,double x){m.ducts[i].loss=x;};
             if(key=="area_cm2") k.apply=[i](Model& m,double x){
                 auto& d=m.ducts[i]; d.area=x*.0001; if(d.shape==Shape::cylinder)d.end_area=d.area;};
@@ -293,7 +295,9 @@ Project compile(const J& j,bool variations) {
         p.ducts.push_back(id);
         double area=get(d,"area_cm2");
         m.ducts.push_back({node(d,"from"),node(d,"to"),get(d,"length_mm")*.001,area*.0001,
-                          get(d,"end_cm2",area)*.0001,get(d,"loss_Np_m"),shape});
+                          get(d,"end_cm2",area)*.0001,get(d,"loss_Np_m"),shape,get(d,"gap_mm")*.001,get(d,"sheet_Pa_s_m")});
+        for (auto& row:d["loss_curve"].array_items())
+            m.ducts.back().loss_curve.push_back({row[0].number_value(),row[1].number_value()});
     }
     for(auto& [id,o]:j["outlets"].object_items()) {
         auto xyz=mm(o["xyz_mm"]);

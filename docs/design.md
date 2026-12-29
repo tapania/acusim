@@ -7,7 +7,7 @@ Start from [examples](../examples) or [builders](../scripts/builders.py). Use `b
 - [Nodes](../examples/sealed.json) hold net litres. Zero means a junction. `leaks` adds shunt conductance in m³/(s Pa).
 - [Drivers](../include/acusim/model.hpp) inject flow at `front` and withdraw it at `back`. Supply dry `mmd_g`, effective `sd_cm2`, `cms_mm_N`, `rms_Ns_m` and `bl_Tm`. Active coils require `re_ohm`. Zero force factor selects a passive radiator. See [T/S conversion](builders.md) and [losses](measure.md).
 - Signed `volts` are RMS before delay and filters. Check excursion as one-way peak mm. [Filter equations](../include/acusim/physics.hpp) use exp(+jωt). Digital SOS rows are [b0, b1, b2, 1, a1, a2] at `fs_hz`.
-- [Ducts](../examples/tapped.json) connect `from` to `to` with `length_mm`, `area_cm2` and optional amplitude attenuation `loss_Np_m`. Tapered shapes require `end_cm2`. Include only internal end corrections.
+- [Ducts](../examples/tapped.json) connect `from` to `to` with `length_mm`, `area_cm2` and optional amplitude attenuation `loss_Np_m`. Tapered shapes require `end_cm2`. Include only internal end corrections. See [slit height, resistive sheets and loss curves](studio.md#air-passages).
 - Outlet IDs name nodes. Baffled disks face +z. Provide `area_cm2` and optional `xyz_mm`. The default self loads are independent. Set [piston_coupling](../examples/passive.json) to `mutual` for non-overlapping disks in one plane.
 - [Cabinets](bem.md), [round horns](horn.md), [3D horns](horn3d.md) and imported boundaries each replace the disk model. Omit outlet offsets with these models.
 

@@ -28,10 +28,10 @@ class EmbedExamples(build_ext):
 sources = ["src/" + s + ".cpp" for s in
            ("bindings", "api", "study", "pistons", "radiation", "project", "schema", "optimize", "network", "bem", "horn", "horn3d", "polar", "crossover", "analysis", "space")]
 setup(name="acusim", version="0.2.0", python_requires=">=3.10",
-      extras_require={"fit": ["scipy>=1.9", "numpy>=1.23"]},
+      extras_require={"studio": ["scipy>=1.9", "numpy>=1.23"], "fit": ["scipy>=1.9", "numpy>=1.23"]},
       license_files=["vendor/json11/LICENSE.txt"],
       description="Small-signal loudspeaker network and radiation simulator",
-      packages=["acusim"], package_dir={"": "python"},
+      packages=["acusim", "acusim.studio"], package_dir={"": "python"},
       cmdclass={"build_ext": EmbedExamples},
       ext_modules=[Extension("acusim._native", sources + ["vendor/json11/json11.cpp"],
                              include_dirs=["include", "vendor/json11"],
